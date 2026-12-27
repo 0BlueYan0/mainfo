@@ -9,6 +9,11 @@
 // With BlueMap in its mods folder the map is tested too. That needs `ip: "127.0.0.1"` in
 // config/bluemap/webserver.conf and rendered maps of the overworld and the nether, and no others.
 //
+// With FTB Quests, FTB Teams and what they need in its mods folder the quests are tested too. The
+// test brings its own quests: it deletes all of config/ftbquests/quests, and ftbquests and ftbteams in
+// the world, at every run. It stops if there are chapters or reward tables that are not its own.
+// Run it without FTB Quests as well: what only other mods do is tested there.
+//
 // Build both mods first: ./gradlew build :neoforge-1.21.1:probeJar
 // The second is a probe that stands in for other mods. Run `npm install` in this folder once.
 import { spawn } from 'node:child_process';
@@ -18,6 +23,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mineflayer from 'mineflayer';
+import * as Q from './quest-book.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = required('WAYPOST_E2E_SERVER');
@@ -83,6 +89,8 @@ if (others.length) console.log(`note: other mods are installed: ${others.join(',
 
 const blueMap = others.some((n) => /^bluemap/i.test(n));
 if (!blueMap) console.log('note: BlueMap is not installed, so only its absence is tested');
+const ftb = others.some((n) => /^ftb-?quests/i.test(n));
+if (!ftb) console.log('note: FTB Quests is not installed, so only its absence is tested');
 
 const argsFile = `libraries/net/neoforged/neoforge/21.1.172/${process.platform === 'win32' ? 'win' : 'unix'}_args.txt`;
 let server = null;
@@ -97,6 +105,8 @@ async function startServer() {
   for (const stream of [child.stdout, child.stderr]) {
     stream.on('data', (data) => { log += data; allLogs += data; });
   }
+  // One that crashed is noticed by what does not happen, not by an error here.
+  child.stdin.on('error', () => {});
   server = child;
   server.exited = new Promise((done) => child.on('exit', done));
   await until(() => /Done \(/.test(log) || child.exitCode !== null, 'the server to start', 180000);
@@ -128,6 +138,13 @@ const bots = {};
 async function join(name, locale) {
   // The parser of mineflayer cannot read some recipe packets and would print each of them.
   const bot = mineflayer.createBot({ host: '127.0.0.1', port: gamePort, username: name, version: '1.21.1', auth: 'offline', hideErrors: true });
+  if (ftb) {
+    bot._client.on('state', (state) => {
+      if (state === 'configuration') {
+        bot._client.write('custom_payload', { channel: 'minecraft:register', data: Buffer.from(Q.CHANNELS.join('\0')) });
+      }
+    });
+  }
   bot.seen = [];
   bot.on('message', (message) => bot.seen.push(message));
   bot.on('error', (e) => console.log(name, 'error', e.message));
@@ -166,10 +183,10 @@ async function say(name, line, wait = 1500) {
 
 // ---- the phone ----
 
-async function call(token, method, route, body) {
+async function call(token, method, route, body, headers = {}) {
   const response = await fetch(API + route, {
     method,
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: token ? { authorization: `Bearer ${token}`, ...headers } : headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -177,6 +194,7 @@ async function call(token, method, route, body) {
   return {
     status: response.status,
     retryAfter: response.headers.get('retry-after'),
+    etag: response.headers.get('etag'),
     body: type.includes('json') && text ? JSON.parse(text) : text,
   };
 }
@@ -273,6 +291,7 @@ function prepare() {
   fs.copyFileSync(jar, installed);
   fs.copyFileSync(probeJar, installedProbe);
   installDatapack();
+  if (ftb) Q.installBook(serverDir, world);
 }
 
 // ---- the tests ----
@@ -309,6 +328,8 @@ async function main() {
   await console_('gamerule doMobSpawning false');
   await console_('kill @e[type=!player]');
   await console_('advancement revoke BotB everything');
+  // What an earlier run gave them would count for the quests.
+  await console_('clear @a');
 
   // Nobody has paired: nothing of this may be kept.
   await say('BotB', '/msg BotC unpaired-secret-1');
@@ -458,10 +479,13 @@ async function main() {
   await say('BotB', '/msg BotA cancel-command-secret');
   check('the probe cancels the command', containing(bots.BotA, 'cancel-command-secret').length === 0);
   check('a cancelled command is left alone', !JSON.stringify(await history(a)).includes('cancel-command-secret'));
-  await console_('probe-fake-player');
-  check('the probe acts as a fake player', log.includes('fake player events posted'));
-  const fake = (await history(a)).filter((e) => e.player?.name === 'ProbeFake');
-  check('a fake player is not on the timeline', fake.length === 0, fake);
+  // FTB fails on a player without a connection, before the probe is through with its events.
+  if (!ftb) {
+    await console_('probe-fake-player');
+    check('the probe acts as a fake player', log.includes('fake player events posted'));
+    const fake = (await history(a)).filter((e) => e.player?.name === 'ProbeFake');
+    check('a fake player is not on the timeline', fake.length === 0, fake);
+  }
 
   clear();
   await say('BotB', '/msg Nobody lost-secret');
@@ -696,8 +720,183 @@ async function mapAndNotifications() {
   const a = await pair('BotA');
   const b = await pair('BotB');
   await map(a);
+  if (!ftb) {
+    const none = await call(a, 'GET', '/api/v1/quests?lang=en');
+    check('without FTB Quests there are no quests', none.status === 404 && none.body.error === 'no_quests', none);
+  }
   await notifications(a, b);
   await leave('BotB');
+  await stopServer();
+}
+
+// ---- quests ----
+
+/** Asks again while the server still reads the quests, like the app. */
+async function ask(token, route, lang = 'en', headers = {}) {
+  return until(async () => {
+    const answer = await call(token, 'GET', `/api/v1/quests${route}?lang=${lang}`, undefined, headers);
+    return answer.status !== 503 && answer;
+  }, `the quests${route}`, 30000);
+}
+
+const questsOf = (book) => book.chapters.flatMap((c) => c.quests);
+const quest = (book, id) => questsOf(book).find((q) => q.id === id);
+const inState = (state, id) => ['done', 'unclaimed', 'open'].filter((k) => state[k].includes(id)).join();
+
+/** The state once it is as expected. The server keeps one for 10 seconds. */
+async function stateWhen(token, test) {
+  let last;
+  await until(async () => {
+    last = (await ask(token, '/state')).body;
+    return test(last);
+  }, 'the state', 25000).catch(() => {});
+  return last;
+}
+
+/** Everything the server tells about quests, in both languages. */
+async function told(token) {
+  const all = [await ask(token, '/state')];
+  for (const lang of ['en', 'zh-Hant']) {
+    const book = await ask(token, '', lang);
+    all.push(book);
+    for (const { id } of book.body.chapters) all.push(await ask(token, `/chapter/${id}`, lang));
+  }
+  return JSON.stringify(all.map((r) => r.body));
+}
+
+async function quests() {
+  if (!ftb) return;
+  console.log('-- quests');
+  prepare();
+  await startServer();
+  for (const name of ['BotA', 'BotB', 'BotC']) await join(name);
+  const a = await pair('BotA');
+  const b = await pair('BotB');
+  const c = await pair('BotC');
+
+  // ---- two teams: BotA with BotC, and BotB alone ----
+  await say('BotA', '/ftbteams party create Miners');
+  clear();
+  await say('BotA', '/ftbteams party invite BotC');
+  const invited = /\/ftbteams party join [^"\\]+/.exec(JSON.stringify(bots.BotC.seen.map((m) => m.json)))?.[0];
+  check('BotC is invited to the team of BotA', Boolean(invited), bots.BotC.seen.map((m) => m.json));
+  await say('BotC', invited);
+
+  // ---- before anybody did anything ----
+  for (const route of ['', '/state', `/chapter/${Q.START}`]) {
+    check(`quests${route} needs a token`, (await call(null, 'GET', `/api/v1/quests${route}?lang=en`)).status === 401);
+  }
+  check('the pictures need a token', (await call(null, 'POST', '/api/v1/quests/icons', { icons: [] })).status === 401);
+
+  const before = await ask(b, '');
+  const book = before.body;
+  check('the chapters are in the order of the game, those without a group first', before.status === 200
+    && JSON.stringify(book.groups) === JSON.stringify([{ id: Q.GROUP, title: 'Machines' }])
+    && JSON.stringify(book.chapters.map((x) => [x.id, x.title, x.group])) === JSON.stringify([
+      [Q.START, 'Getting started', undefined], [Q.WORKSHOP, 'Workshop', Q.GROUP]]), book);
+  const stone = quest(book, Q.STONE);
+  check('a quest is where the game has it', stone?.title === 'Gather stone' && stone.x === 0 && stone.y === 0
+    && stone.shape === 'gear' && stone.size === 2 && stone.needs.length === 0, stone);
+  check('a quest shows what comes before it', quest(book, Q.LOOK)?.needs.join() === Q.STONE, quest(book, Q.LOOK));
+  check('a chapter shows a quest of another one again', book.chapters[1]?.links?.map((l) => [l.quest, l.x].join()).join() === `${Q.STONE},-2`, book.chapters[1]);
+  const chinese = (await ask(b, '', 'zh-Hant')).body;
+  check('titles are in Chinese where the pack has them', quest(chinese, Q.STONE)?.title === '收集石頭'
+    && quest(chinese, Q.LOOK)?.title === 'Look around' && chinese.chapters[0].title === '開始', chinese);
+
+  const detail = (await ask(b, `/chapter/${Q.START}`)).body;
+  const stoneText = detail.quests.find((q) => q.id === Q.STONE);
+  check('a chapter says what to do and what it gives', stoneText?.tasks.length === 1 && stoneText.tasks[0].type === 'item'
+    && stoneText.tasks[0].title === 'Cobblestone' && stoneText.tasks[0].max === 10
+    && JSON.stringify(stoneText.rewards) === '[{"type":"xp","count":25}]', stoneText);
+  check('the colors of the text are kept', stoneText?.text[0].runs.some((r) => r.t === 'ten' && r.c === 'gold'), stoneText?.text);
+
+  // What is secret is in no answer, not even as what another quest needs.
+  const hidden = [Q.BURIED, Q.NEVER, Q.ATTIC, Q.LOFT];
+  for (const [name, token] of [['BotA', a], ['BotB', b], ['BotC', c]]) {
+    const all = await told(token);
+    check(`${name} is told nothing that is secret`, all.includes(Q.LAST) && !/secret|秘密/i.test(all) && !hidden.some((id) => all.includes(id)), all);
+  }
+  check('a quest leaves out the secret one it needs', quest(book, Q.LAST)?.needs.join() === Q.LOOK, quest(book, Q.LAST));
+  const covered = (await ask(b, `/chapter/${Q.WORKSHOP}`)).body.quests[0];
+  check('a covered quest says so', covered.id === Q.COVERED && covered.hidden === 'all' && !covered.text, covered);
+  for (const id of [Q.ATTIC, '1B000000000000FF']) {
+    const gone = await ask(b, `/chapter/${id}`);
+    check(`chapter ${id} is not there for the player`, gone.status === 404 && gone.body.error === 'no_chapter', gone);
+  }
+
+  // ---- the picture, which comes from the mod itself ----
+  const icon = await until(async () => quest((await ask(b, '')).body, Q.STONE).icon, 'the picture', 30000).catch(() => null);
+  const pictures = await call(b, 'POST', '/api/v1/quests/icons', { icons: [icon ?? '', 'f'.repeat(32)] });
+  const png = Buffer.from(pictures.body.icons?.[icon] ?? '', 'base64');
+  check('the picture of a quest is a PNG file', pictures.status === 200 && png.subarray(1, 4).toString() === 'PNG', pictures);
+  check('an unknown picture is left out', Object.keys(pictures.body.icons ?? {}).join() === icon, pictures);
+  // Only now: the book changes when the pictures have been found.
+  const { etag } = await ask(b, '');
+  const same = await ask(b, '', 'en', { 'if-none-match': etag });
+  check('an unchanged book is not sent again', Boolean(etag) && etag !== before.etag && same.status === 304, [before.etag, etag, same.status]);
+
+  // ---- progress ----
+  const fresh = await stateWhen(b, (s) => s.open.length === 1);
+  check('at the start only the first quest is open', inState(fresh, Q.STONE) === 'open' && fresh.open.length === 1
+    && fresh.done.length === 0 && fresh.half.length === 0, fresh);
+  await console_('give BotA minecraft:cobblestone 4');
+  const half = await stateWhen(a, (s) => s.half.length === 1);
+  check('progress in the game reaches the phone', half.half[0]?.id === Q.STONE && half.half[0].tasks.join() === '4' && half.half[0].percent === 40, half);
+  await console_('give BotA minecraft:cobblestone 6');
+  const done = await stateWhen(a, (s) => s.done.length === 1);
+  check('a finished quest is done, with its reward to take', inState(done, Q.STONE) === 'done,unclaimed' && done.half.length === 0
+    && inState(done, Q.LOOK) === 'open' && inState(done, Q.BURIED) === 'open' && inState(done, Q.LAST) === '', done);
+  const mate = await stateWhen(c, (s) => s.done.length === 1);
+  check('the other player of the team sees the same', JSON.stringify(mate) === JSON.stringify(done), mate);
+  const alone = await stateWhen(b, () => false);
+  check('the other team sees nothing of it', JSON.stringify(alone) === JSON.stringify(fresh), alone);
+
+  check('the book changed for the team only', done.book !== half.book && alone.book === fresh.book, [half.book, done.book, fresh.book, alone.book]);
+  const opened = (await ask(a, '')).body;
+  check('the buried quest is there now', quest(opened, Q.BURIED)?.title === 'Buried secret'
+    && quest(opened, Q.LAST)?.needs.join() === `${Q.LOOK},${Q.BURIED}`, opened);
+  const uncovered = (await ask(a, `/chapter/${Q.WORKSHOP}`)).body.quests[0];
+  check('the covered quest is readable now', !uncovered.hidden && uncovered.text[0].runs[0].t === 'The covered secret'
+    && uncovered.optional === true && uncovered.repeat === true, uncovered);
+
+  const events = matching(await history(b), 'quest');
+  check('the finished quest is on the timeline once, with who did it', events.length === 1
+    && events[0].text === 'Gather stone' && events[0].player?.name === 'BotA', events);
+  // With two of the team online the server cannot tell who it was.
+  await console_(`ftbquests change_progress BotA complete ${Q.LOOK}`);
+  const both = await stateWhen(a, (s) => s.done.length === 2);
+  const more = matching(await history(b), 'quest').filter((e) => e.text === 'Look around');
+  check('a quest finished by a command is there once, without a name', both.done.includes(Q.LOOK) && more.length === 1 && !more[0].player, [both, more]);
+
+  // ---- what the game can keep from others is not announced ----
+  await console_(`ftbquests change_progress BotB complete ${Q.NEVER}`);
+  const found = await stateWhen(b, (s) => s.done.length === 1);
+  check('a secret quest shows for the team that finished it', found.done.join() === Q.NEVER
+    && quest((await ask(b, '')).body, Q.NEVER)?.title === 'Invisible secret', found);
+  check('the other team still does not see it', !(await told(a)).includes(Q.NEVER));
+  check('it is not on the timeline', matching(await history(a), 'quest').length === 2, matching(await history(a), 'quest'));
+
+  // ---- the players are gone ----
+  const answers = async (token) => ({ state: (await ask(token, '/state')).body, book: (await ask(token, '')).body });
+  const online = { a: await answers(a), b: await answers(b) };
+  const [idA, idC] = ['BotA', 'BotC'].map((n) => bots[n]._client.uuid);
+  for (const name of Object.keys(bots)) await leave(name);
+  // Longer than the server keeps a state.
+  await sleep(11000);
+  const offline = { a: await answers(a), b: await answers(b) };
+  check('offline players see the same', JSON.stringify(offline) === JSON.stringify(online), offline);
+
+  await stopServer();
+  const party = fs.readdirSync(at(world, 'ftbteams', 'party')).map((n) => n.replace('.snbt', ''));
+  check('there is one party', party.length === 1, party);
+  Q.claim(serverDir, world, idA, Q.STONE_REWARD, party[0]);
+  await startServer();
+  const later = { a: await answers(a), b: await answers(b), c: await answers(c) };
+  check('nobody has been in the game since the restart, and the progress is there', JSON.stringify(later.a.state.done) === JSON.stringify(online.a.state.done)
+    && later.a.state.done.length === 2
+    && JSON.stringify(later.b) === JSON.stringify(online.b), later);
+  check('a reward is taken by one player and not by the other', later.a.state.unclaimed.length === 0
+    && later.c.state.unclaimed.join() === Q.STONE, [idA, idC, later.a.state, later.c.state]);
   await stopServer();
 }
 
@@ -706,12 +905,13 @@ try {
   await portTaken();
   await main();
   await mapAndNotifications();
+  await quests();
 
   // ---- what the server log may not contain ----
   const everything = allLogs + debugLogs;
   check('logs/debug.log was read', debugLogs.includes('Waypost listens on'));
   for (const link of links) check('the pairing link is not in the server log', !everything.includes(link.split('/pair/')[1]));
-  check('no token, cookie or address of Bark is in the server log', tokens.length === (blueMap ? 7 : 6) && tokens.every((t) => !everything.includes(t)));
+  check('no token, cookie or address of Bark is in the server log', tokens.length === 6 + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
   const leaked = ['app-secret', 'game-secret', 'tell-secret', 'w-secret', 'to-everyone-selector', 'offline-secret',
     'unpaired-secret-1', 'unpaired-secret-2', 'for-the-new-owner', 'random-secret-', 'sorted-secret-',
     'cancel-command-secret', 'chance-secret-', 'typed-secret', 'later-secret',

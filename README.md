@@ -13,6 +13,7 @@ Waypost is in development and has no release yet.
 - A timeline of joins, deaths, advancements and chat
 - Public chat and `/msg` between the phone and the game
 - The BlueMap of the server, with the players on it
+- The quests of FTB Quests, laid out like in the game, with the progress of your team
 - Notifications through [Bark](https://bark.day.app) while the app is closed
 - A demo that works without a server
 - NeoForge 1.21.1 servers and iPhones with iOS 18 or later
@@ -34,6 +35,24 @@ ip: "127.0.0.1"
 ```
 
 Opening the map and zooming in once downloads about 10 to 13 MB.
+
+## Quests
+
+The quests work with FTB Quests and FTB Teams on the server, without any setup. They are only for reading: rewards are taken in the game.
+
+- Each phone gets the progress of the team of its player, also while nobody is in the game. Quests that the game still hides from the player are not sent to the phone.
+- When somebody finishes a quest, everybody sees it on the timeline, with the name of the player if the server can tell who it was. Quests the game can hide are left out, and when a team finishes many at once only the first 10 appear.
+- A server does not have the pictures and Chinese names of items of Minecraft itself. Without them the app shows the first letter and the English name. To get them, set this in `config/waypost.properties`:
+
+  ```properties
+  minecraft-assets=download
+  ```
+
+  By writing `download` you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA). Waypost then downloads them from Mojang into `waypost/assets/` on the server, about 30 MB. If BlueMap has downloaded the same game file already, Waypost uses that one.
+
+## What the owner of the server can read
+
+Waypost keeps its data in the folder `waypost/` of the server, as plain text. Whoever can open the files of the server can read the timeline, and also the private messages of which the sender or the receiver has paired a phone. The app shows a private message only to those two. Both are deleted after 30 days, or what `retention-days` in `config/waypost.properties` says.
 
 ## Notifications
 

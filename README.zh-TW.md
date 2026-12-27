@@ -15,6 +15,7 @@ Waypost 還在開發，目前沒有可以下載的版本。
 - 上線、死亡、成就與聊天的時間軸
 - 手機與遊戲之間的公開聊天與 `/msg`
 - 伺服器的 BlueMap 地圖與玩家位置
+- FTB Quests 的任務書與自己隊伍的進度，排列跟遊戲裡一樣
 - App 關著時用 [Bark](https://bark.day.app) 收通知
 - 沒有伺服器也能看的示範
 - 支援 NeoForge 1.21.1 伺服器與 iOS 18 以上的 iPhone
@@ -36,6 +37,24 @@ ip: "127.0.0.1"
 ```
 
 打開地圖並靠近一次大約下載 10 到 13 MB。
+
+## 任務
+
+伺服器裝了 FTB Quests 與 FTB Teams 就能用，不用另外設定。任務頁只能看，獎勵要在遊戲裡領。
+
+- 每支手機拿到的是那位玩家所屬隊伍的進度，沒有人在遊戲裡時也看得到。遊戲還不讓玩家看到的任務不會送到手機。
+- 有人完成任務時，所有人的動態都會出現那個任務，伺服器分得出是誰完成的才有玩家名稱。遊戲可能隱藏的任務不會出現，同一隊一次完成很多個時只出現前 10 個。
+- 伺服器上沒有 Minecraft 原版物品的圖與中文名稱，沒有的時候 App 顯示名稱的第一個字與英文名稱。想要的話，在 `config/waypost.properties` 設定：
+
+  ```properties
+  minecraft-assets=download
+  ```
+
+  寫上 `download` 代表你同意 [Minecraft 的使用者授權合約](https://aka.ms/MinecraftEULA)。Waypost 會從 Mojang 下載到伺服器的 `waypost/assets/`，大約 30 MB。BlueMap 已經下載過同一份遊戲檔時就直接用那一份。
+
+## 服主看得到什麼
+
+Waypost 的資料以純文字存在伺服器的 `waypost/` 資料夾。能打開伺服器檔案的人看得到時間軸，也看得到私訊，只要傳送或接收的其中一方配對過手機。App 只把私訊顯示給這兩個人。兩者都在 30 天後刪除，天數可以改 `config/waypost.properties` 的 `retention-days`。
 
 ## 通知
 
