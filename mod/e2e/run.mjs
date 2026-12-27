@@ -658,7 +658,7 @@ async function notifications(token, other) {
     const url = `https://127.0.0.1:${bark.address().port}/WaypostEndToEndKey`;
     tokens.push('WaypostEndToEndKey');
     const off = await call(token, 'GET', '/api/v1/push');
-    check('notifications start off', off.status === 200 && JSON.stringify(off.body) === '{"methods":["bark"],"state":"off"}', off);
+    check('notifications start off', off.status === 200 && JSON.stringify(off.body) === '{"methods":["bark"],"kinds":["msg","mention","follow","death","advancement","quest"],"state":"off"}', off);
     const plain = await call(token, 'POST', '/api/v1/push/test', { method: 'bark', url: url.replace('https', 'http'), language: 'en' });
     check('an address without https is refused', plain.status === 400 && plain.body.error === 'bad_url', plain);
     const tested = await call(token, 'POST', '/api/v1/push/test', { method: 'bark', url, language: 'en' });
