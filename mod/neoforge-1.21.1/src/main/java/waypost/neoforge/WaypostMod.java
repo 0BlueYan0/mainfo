@@ -21,7 +21,8 @@ import waypost.common.WaypostCore;
 public final class WaypostMod {
     /** Everything that exists while Waypost works. */
     record Running(WaypostCore core, WaypostConfig config, NeoForgeBridge bridge,
-            DeviceQueue devices, MsgRouter router, ExecutorService discordThread) {}
+            DeviceQueue devices, MsgRouter router, ExecutorService discordThread,
+            AutoCloseable quests, Runnable questTick) {}
 
     /** {@code null} before the server has started, and if Waypost could not start. */
     private Running running;
@@ -54,20 +55,29 @@ public final class WaypostMod {
         }
         // Reads the player lists before the first request can arrive.
         NeoForgeBridge bridge = new NeoForgeBridge(server, discord);
+        FtbQuests quests = quests(server);
         WaypostCore core;
         try {
-            core = WaypostCore.start(FMLPaths.GAMEDIR.get().resolve("waypost"), config, bridge);
+            core = WaypostCore.start(FMLPaths.GAMEDIR.get().resolve("waypost"), config, bridge,
+                    quests, quests == null ? null : ModFiles.collect());
         } catch (IOException e) {
             Safe.LOG.error("Waypost is off until the next start. Check that {}:{} is free.",
                     config.bind(), config.port(), e);
             if (discordThread != null) {
                 discordThread.shutdown();
             }
+            if (quests != null) {
+                quests.close();
+            }
             return;
         }
         DeviceQueue devices = new DeviceQueue(server::execute);
         running = new Running(core, config, bridge, devices,
-                new MsgRouter(core::findPaired, core::recordMsg), discordThread);
+                new MsgRouter(core::findPaired, core::recordMsg), discordThread,
+                quests == null ? null : quests::close, quests == null ? () -> {} : quests::tick);
+        if (quests != null) {
+            quests.tell(core::record);
+        }
         core.record(GameText.event(EventType.SERVER_START, null, null, null));
         Safe.LOG.info("Waypost listens on {}:{}", config.bind(), core.port());
     }
@@ -81,9 +91,37 @@ public final class WaypostMod {
         waypost.core().record(GameText.event(EventType.SERVER_STOP, null, null, null));
         waypost.bridge().close();
         waypost.devices().close();
+        if (waypost.quests() != null) {
+            // Before the server, whose requests may be waiting for them.
+            Safe.run("stop reading quests", () -> close(waypost.quests()));
+        }
         if (waypost.discordThread() != null) {
             waypost.discordThread().shutdown();
         }
         waypost.core().close();
+    }
+
+    private static void close(AutoCloseable closeable) {
+        try {
+            closeable.close();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Null if the server has no quests. FTB Quests is not needed, and another version of it must
+     * not keep the rest from working.
+     */
+    private static FtbQuests quests(MinecraftServer server) {
+        if (!ModList.get().isLoaded("ftbquests") || !ModList.get().isLoaded("ftbteams")) {
+            return null;
+        }
+        try {
+            return FtbQuests.create(server);
+        } catch (Throwable e) {
+            Safe.LOG.error("Cannot use this version of FTB Quests, the app shows no quests", e);
+            return null;
+        }
     }
 }

@@ -39,6 +39,7 @@ final class EventListeners {
     }
 
     private void tick(ServerTickEvent.Post event) {
+        handle("read the quests", waypost -> waypost.questTick().run());
         handle("read the player lists", waypost -> {
             if (event.getServer().getTickCount() % SNAPSHOT_TICKS == 0) {
                 refresh(waypost, null);
