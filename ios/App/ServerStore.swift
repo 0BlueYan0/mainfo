@@ -34,6 +34,8 @@ final class ServerStore {
     private(set) var model: TimelineModel?
     /// The notifications of the server on screen.
     private(set) var notice: NoticeModel?
+    /// The quests of the server on screen.
+    private(set) var quests: QuestModel?
     private(set) var linked: LinkRequest?
     /// Set while the demo is on screen. It is in no list and keeps nothing.
     private(set) var demo: DemoServer?
@@ -99,6 +101,7 @@ final class ServerStore {
     func setActive(_ active: Bool) {
         self.active = active
         if active { model?.start() } else { model?.stop() }
+        quests?.setActive(active)
         if active { retryRevocations() }
     }
 
@@ -187,16 +190,23 @@ final class ServerStore {
         leaveDemo()
 
         // The old model must not write its events back after the cache is deleted.
-        if model?.server.id == server.id { model?.discard() } else { model?.stop() }
+        if model?.server.id == server.id {
+            model?.discard()
+            quests?.discard()
+        } else {
+            model?.stop()
+        }
         if let index = servers.firstIndex(where: { $0.id == server.id }) {
             // Another account must not read the private messages of the previous one.
             if servers[index].player.uuid != server.player.uuid {
                 deleteCache(server.id)
+                deleteQuests(server.id)
                 outboxes[server.id] = nil
             }
             servers[index] = server
         } else {
             deleteCache(server.id)
+            deleteQuests(server.id)
             servers.append(server)
         }
         // Another token, and maybe another account, with settings of its own.
@@ -288,6 +298,12 @@ final class ServerStore {
             makeTransport: { demo.reporting($0) }, outbox: Outbox(now: now))
         self.model = model
         notice = client(for: demo.server).map { NoticeModel(client: $0, language: language) }
+        // Nothing of the demo is written, so it has no place to keep quests in.
+        quests = client(for: demo.server).map {
+            QuestModel(
+                client: $0, language: NoticeModel.language([language]), store: nil, placeKey: nil)
+        }
+        quests?.setActive(active)
         if active { model.start() }
     }
 
@@ -296,6 +312,8 @@ final class ServerStore {
         model?.discard()
         model = nil
         notice = nil
+        quests?.discard()
+        quests = nil
         demo = nil
         demoHeads = nil
     }
@@ -349,12 +367,15 @@ final class ServerStore {
             model?.discard()
             model = nil
             notice = nil
+            quests?.discard()
+            quests = nil
         }
         notices[id] = nil
         servers.removeAll { $0.id == id }
         outboxes[id] = nil
         tokens.remove(for: id)
         deleteCache(id)
+        deleteQuests(id)
         UserDefaults.standard.removeObject(forKey: Self.lastMapKey(id))
         if model == nil, let next = servers.first { show(next) }
         save()
@@ -426,6 +447,20 @@ final class ServerStore {
         try? FileManager.default.removeItem(at: cache(id))
     }
 
+    private func questsFolder(_ id: UUID) -> URL {
+        directory.appending(path: "quests-\(id.uuidString.lowercased())")
+    }
+
+    private static func questPlaceKey(_ id: UUID) -> String {
+        "quests.place.\(id.uuidString.lowercased())"
+    }
+
+    /// The model of this server has to be discarded before, or it may write them again.
+    private func deleteQuests(_ id: UUID) {
+        try? FileManager.default.removeItem(at: questsFolder(id))
+        UserDefaults.standard.removeObject(forKey: Self.questPlaceKey(id))
+    }
+
     private func show(_ server: SavedServer) {
         let outbox = outboxes[server.id] ?? Outbox(now: now)
         outboxes[server.id] = outbox
@@ -439,6 +474,14 @@ final class ServerStore {
         let notice = notices[server.id] ?? client(for: server).map { NoticeModel(client: $0, now: now) }
         notices[server.id] = notice
         self.notice = notice
+        quests?.discard()
+        quests = client(for: server).map {
+            QuestModel(
+                client: $0, language: NoticeModel.language(Bundle.main.preferredLocalizations),
+                store: QuestStore(folder: questsFolder(server.id)),
+                placeKey: Self.questPlaceKey(server.id))
+        }
+        quests?.setActive(active)
         if active { model.start() }
     }
 

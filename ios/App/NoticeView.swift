@@ -364,6 +364,10 @@ struct NoticeScreen: View {
                 toggle(\.death, "Death", .death, palette.death, palette.deathInk)
                 line
                 toggle(\.advancement, "Advancement", .advancement, palette.ach, palette.achInk)
+                if notice.knowsQuests {
+                    line
+                    toggle(\.quest, "Quest finished", .quest, palette.quest, palette.questInk)
+                }
             }
         }
     }

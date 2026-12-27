@@ -42,6 +42,36 @@ final class NoticeTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    // MARK: Finished quests
+
+    func testTheSwitchForQuestsShowsOnlyWithAModThatKnowsThem() async throws {
+        let server = FakeServer()
+        server.reply("GET", "push", 200, settings())
+        let old = await notice(server, answer: settings())
+        XCTAssertFalse(old.knowsQuests)
+
+        let kinds = #","kinds":["msg","quest"],"quest":false}"#
+        let server2 = FakeServer()
+        let model = NoticeModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: server2.transport { _ in }),
+            language: "en")
+        XCTAssertFalse(model.knowsQuests, "not before the answer")
+        server2.reply("GET", "push", 200, settings().dropLast() + kinds)
+        server2.reply("PUT", "push", 204)
+        await model.load()
+        XCTAssertTrue(model.knowsQuests)
+        XCTAssertFalse(model.settings.quest)
+        model.toggle(\.quest)
+        await model.saved()
+        let put = try body(server2.requests("PUT", "push").last)
+        XCTAssertEqual(put["quest"] as? Bool, true)
+
+        // The mod was replaced by an older one.
+        server2.reply("GET", "push", 200, settings())
+        await model.load()
+        XCTAssertFalse(model.knowsQuests)
+    }
+
     // MARK: Whether there is a bell
 
     func testAnUnknownMethodNextToBarkStillShowsBark() async {

@@ -37,6 +37,8 @@ final class NoticeModel {
 
     /// Whether there is anything to set up: not before the first answer, not with an older mod.
     private(set) var available = false
+    /// Whether the mod can tell about finished quests. Not before the first answer.
+    private(set) var knowsQuests = false
     private(set) var state = PushState.off
     /// As the switches show them, which is ahead of the server while a change is on its way.
     private(set) var settings = PushSettings()
@@ -163,6 +165,7 @@ final class NoticeModel {
             let status = try await client.push()
             answered = true
             available = status.methods.contains("bark")
+            knowsQuests = status.knowsQuests
             // An answer to a question asked before a change says nothing about what is set now.
             guard before == changes, waiting == 0 else { return true }
             let notSaved = failure == .notSaved
@@ -174,6 +177,7 @@ final class NoticeModel {
         } catch APIError.notSupported {
             answered = true
             available = false
+            knowsQuests = false
         } catch {
             return false
         }
