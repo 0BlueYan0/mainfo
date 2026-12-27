@@ -77,49 +77,14 @@ private struct MapWall: View {
     let retry: () -> Void
     let openMenu: () -> Void
 
-    @Environment(\.palette) private var palette
-
     var body: some View {
-        ZStack {
-            LaterWall()
-            VStack(spacing: Metrics.section) {
-                HStack(spacing: Metrics.small) {
-                    ServerButton(name: timeline.server.name, large: true, action: openMenu)
-                    Spacer(minLength: 0)
-                    if !noMap { PillLabel(.offline, Text("Offline"), style: .header) }
-                }
-                .padding(.horizontal, Metrics.edge)
-                .padding(.bottom, 10)
-                MapBoard(noMap: noMap)
-                    .padding(.top, Metrics.section)
-                (noMap ? Text("This server has no map") : Text("Cannot reach the server"))
-                    .font(.system(.title3, design: .rounded, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, Metrics.small)
-                    .foregroundStyle(palette.pinInk)
-                    .background(palette.pinBg.color, in: RoundedRectangle(cornerRadius: Metrics.bubble))
-                    .padding(.horizontal, Metrics.section)
-                // A server without a map is asked again by itself.
-                if !noMap {
-                    Button(action: retry) {
-                        HStack(spacing: Metrics.small) {
-                            IconView(.retry, size: 22, weight: 2.4)
-                            Text("Retry")
-                        }
-                        .font(.system(.body, design: .rounded, weight: .bold))
-                        .padding(.horizontal, Metrics.section)
-                        .frame(minHeight: Metrics.primaryButton)
-                        .foregroundStyle(palette.pinInk)
-                        .background(palette.pinBg.color, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.steady)
-                }
-                Spacer(minLength: 0)
-            }
+        BoardWall(
+            timeline: timeline, text: noMap ? Text("This server has no map") : Text("Cannot reach the server"),
+            // A server without a map is asked again by itself.
+            retry: noMap ? nil : retry, openMenu: openMenu
+        ) {
+            MapBoard(noMap: noMap)
         }
-        .foregroundStyle(palette.ink)
     }
 }
 
@@ -385,7 +350,7 @@ private struct LiveMap: View {
 }
 
 /// The floating surface of everything over the map.
-private struct MapCard: ViewModifier {
+struct MapCard: ViewModifier {
     let radius: CGFloat
     var fill: Paint?
 

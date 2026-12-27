@@ -251,10 +251,11 @@ struct QuestNodeMetrics {
     let isNamed: Bool
     let lineWidth, iconSize, iconY, badgeRadius, nameSize: Double
 
-    init(radius r: Double, shape: QuestShape, bigText: Bool) {
+    /// Not `named` leaves the middle to the icon, however large the quest is.
+    init(radius r: Double, shape: QuestShape, bigText: Bool, named: Bool = true) {
         // A hair of room: 26 points of diameter must not fail by the last bit of a multiplication.
         isBig = r >= 13 - 1e-9
-        isNamed = r >= 40 - 1e-9
+        isNamed = named && r >= 40 - 1e-9
         lineWidth = isBig ? min(3, max(1.6, r * 0.09)) : max(1, r * 0.16)
         let tight = shape == .heart || shape == .pentagon || shape == .diamond
         iconSize = r * (shape == .none ? 1.7 : isNamed ? 0.8 : tight ? 0.95 : 1.12)

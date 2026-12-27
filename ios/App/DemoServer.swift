@@ -13,6 +13,8 @@ struct DemoServer: HTTPTransport {
     static let online = [player("Alex"), player("Sam"), me]
     static let followed = [player("Sam"), player("Mia")]
 
+    private static let kinds = ["msg", "mention", "follow", "death", "advancement", "quest"]
+
     private static let alexSkin = String(repeating: "a", count: 64)
     private static let samSkin = String(repeating: "b", count: 64)
     /// Faces of 8 by 8. Alex's is a file as mc-heads.net sent it, which the person allowed to use.
@@ -39,11 +41,13 @@ struct DemoServer: HTTPTransport {
 
     let server: SavedServer
     private let zh: Bool
+    private let quests: MadeQuests
     private let state = State()
     private var report: @Sendable (Bool) async -> Void = { _ in }
 
     init(language: String, now: Date = Date()) {
         zh = language.hasPrefix("zh")
+        quests = DemoQuests.made(zh: zh)
         server = SavedServer(
             id: Self.id, name: zh ? "示範伺服器" : "Demo server",
             address: URL(string: "https://demo.invalid")!, player: Self.me)
@@ -80,8 +84,9 @@ struct DemoServer: HTTPTransport {
         ]
         state.push = [
             "methods": ["bark"], "state": "on", "url": "https://api.day.app/AbCdEf123456",
+            "kinds": Self.kinds,
             "msg": true, "mention": true, "follow": true, "death": false, "advancement": false,
-            "followed": Self.followed.map(Self.fields),
+            "quest": false, "followed": Self.followed.map(Self.fields),
         ]
     }
 
@@ -143,6 +148,7 @@ struct DemoServer: HTTPTransport {
         let body =
             request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             ?? [:]
+        if let answer = quests.answer(request.httpMethod ?? "", path, body) { return answer }
         switch (request.httpMethod ?? "", path) {
         case ("GET", "status"):
             return Self.reply([
@@ -205,7 +211,7 @@ struct DemoServer: HTTPTransport {
             }
             return HTTPReply(body: Data(), status: 204)
         case ("DELETE", "push"):
-            state.lock.withLock { state.push = ["methods": ["bark"], "state": "off"] }
+            state.lock.withLock { state.push = ["methods": ["bark"], "kinds": Self.kinds, "state": "off"] }
             return HTTPReply(body: Data(), status: 204)
         case ("POST", "push/test"), ("DELETE", "device"):
             return HTTPReply(body: Data(), status: 204)

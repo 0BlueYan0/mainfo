@@ -85,6 +85,7 @@ struct MainView: View {
     @State private var reachable: Set<UUID> = []
     @State private var keyboard = false
     @State private var room: Int? = 1
+    @State private var quests = QuestNav()
     /// Counts up each time the field of the feed should get the keyboard.
     @State private var composeRequest = 0
     /// The chat of a tapped notification, while the phone does not know the other name yet.
@@ -218,11 +219,8 @@ struct MainView: View {
         case .map:
             MapScreen(store: store, model: model, openMenu: { menu = .server })
         case .quests:
-            if store.isDemo {
-                DemoQuestScreen()
-            } else {
-                LaterScreen(model: model, quests: true, openMenu: { menu = .server })
-            }
+            QuestScreen(
+                timeline: model, quests: store.quests, nav: $quests, openMenu: { menu = .server })
         }
     }
 
@@ -578,22 +576,14 @@ private struct GateScreen: View {
     }
 }
 
-/// The map and the quests, which are not there yet.
-struct LaterScreen: View {
-    let model: TimelineModel
-    let quests: Bool
+/// The room with a framed board, when a tab has nothing to show.
+struct BoardWall<Board: View>: View {
+    let timeline: TimelineModel
+    let text: Text
+    /// Set when the server is out of reach, which can be tried again.
+    let retry: (() -> Void)?
     let openMenu: () -> Void
-
-    var body: some View {
-        LaterContent(model: model, quests: quests, openMenu: openMenu)
-            .schemePalette(lightsOut: model.link == .offline)
-    }
-}
-
-private struct LaterContent: View {
-    let model: TimelineModel
-    let quests: Bool
-    let openMenu: () -> Void
+    @ViewBuilder let board: Board
 
     @Environment(\.palette) private var palette
 
@@ -602,26 +592,39 @@ private struct LaterContent: View {
             LaterWall()
             VStack(spacing: Metrics.section) {
                 HStack(spacing: Metrics.small) {
-                    ServerButton(name: model.server.name, large: true, action: openMenu)
+                    ServerButton(name: timeline.server.name, large: true, action: openMenu)
                     Spacer(minLength: 0)
-                    if model.link == .offline {
-                        PillLabel(.offline, Text("Offline"), style: .header)
-                    }
+                    if retry != nil { PillLabel(.offline, Text("Offline"), style: .header) }
                 }
                 .padding(.horizontal, Metrics.edge)
                 // The design's title row has this much of its own, before the content's 48.
                 .padding(.bottom, 10)
-                Group {
-                    if quests { QuestBoard() } else { MapBoard() }
-                }
-                // With the spacing above, the 48 the design leaves below the header.
-                .padding(.top, Metrics.section)
-                Text("Not open yet")
+                board
+                    // With the spacing above, the 48 the design leaves below the header.
+                    .padding(.top, Metrics.section)
+                text
                     .font(.system(.title3, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
                     .padding(.vertical, Metrics.small)
                     .foregroundStyle(palette.pinInk)
                     .background(palette.pinBg.color, in: RoundedRectangle(cornerRadius: Metrics.bubble))
+                    .padding(.horizontal, Metrics.section)
+                if let retry {
+                    Button(action: retry) {
+                        HStack(spacing: Metrics.small) {
+                            IconView(.retry, size: 22, weight: 2.4)
+                            Text("Retry")
+                        }
+                        .font(.system(.body, design: .rounded, weight: .bold))
+                        .padding(.horizontal, Metrics.section)
+                        .frame(minHeight: Metrics.primaryButton)
+                        .foregroundStyle(palette.pinInk)
+                        .background(palette.pinBg.color, in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.steady)
+                }
                 Spacer(minLength: 0)
             }
         }

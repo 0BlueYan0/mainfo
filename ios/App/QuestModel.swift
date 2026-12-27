@@ -174,6 +174,8 @@ final class QuestModel {
     private(set) var page = Page.loading
     /// What is shown is what was kept, and the server does not answer now.
     private(set) var isStale = false
+    /// When the server last said what is shown.
+    private(set) var asOf: Date?
     private(set) var book: QuestBook?
     private var index = QuestIndex()
     private var chapterDetails: [String: Chapter] = [:]
@@ -256,6 +258,14 @@ final class QuestModel {
 
     /// `nil` for a quest that is not in the book, such as a secret one a link points at.
     func quest(_ id: String) -> (quest: Quest, chapter: QuestChapter)? { index.quest(id) }
+    func chapter(_ id: String) -> QuestChapter? { index.chapter(id) }
+
+    func row(of chapter: String) -> QuestChapterRow? {
+        for group in index.chapters {
+            if let row = group.chapters.first(where: { $0.id == chapter }) { return row }
+        }
+        return nil
+    }
 
     /// The quests before this one that are not done yet.
     func missing(for quest: String) -> [Quest] {
@@ -398,6 +408,7 @@ final class QuestModel {
             guard let store else { return }
             let keptBook = await store.book(language: language)
             let keptState = await store.state(language: language)
+            let keptDate = await store.stateDate()
             guard !discarded else { return }
             if let keptBook {
                 book = keptBook.value
@@ -411,6 +422,7 @@ final class QuestModel {
                 guard !discarded else { return }
                 index = built
                 indexed = true
+                asOf = keptDate
                 page = .ready
             }
         }
@@ -457,11 +469,14 @@ final class QuestModel {
             if let answer {
                 stateETag = answer.etag
                 await store?.keepState(answer.data, etag: answer.etag, language: language)
+            } else {
+                await store?.confirmState()
             }
             if fresh != nil { await bookChanged(newest) }
             guard !discarded else { return .ok }
             page = .ready
             isStale = false
+            asOf = Date()
             needIcons(Array(missed))
             guard let openID else { return .ok }
             // A new book may have brought pictures the chapter did not have when it was opened.
@@ -500,6 +515,7 @@ final class QuestModel {
         guard !discarded else { return }
         page = .none
         isStale = false
+        asOf = nil
         book = nil
         index = QuestIndex()
         indexed = false

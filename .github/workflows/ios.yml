@@ -133,19 +133,15 @@ jobs:
           if-no-files-found: error
 
   # Beside the other job, as the screens take longer than everything else together.
-  # In two halves, because one simulator needs over 40 minutes for all of them.
+  # In three parts, because one simulator needs over 40 minutes for all of them.
   screens:
     runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # The second half is everything that is not in the first, so that no test is in neither.
-        include:
-          - part: new
-            pick: -only-testing
-          - part: rest
-            pick: -skip-testing
+        # The last part is everything that is not in the others, so that no test is in none.
+        part: [new, quests, rest]
     defaults:
       run:
         working-directory: ios
@@ -172,11 +168,16 @@ jobs:
         id: tests
         run: |
           set -o pipefail
-          tests=
-          for name in LightMap DarkMap LargeMap LightNotifications DarkNotifications LargeNotifications; do
-            tests="$tests ${{ matrix.pick }}:WaypostUITests/ScreenshotTests/test$name"
+          new="LightMap DarkMap LargeMap LightNotifications DarkNotifications LargeNotifications"
+          quests="LightQuests DarkQuests LargeQuests"
+          case "${{ matrix.part }}" in
+            new) names=$new pick=-only-testing tests= ;;
+            quests) names=$quests pick=-only-testing tests= ;;
+            rest) names="$new $quests" pick=-skip-testing tests=-only-testing:WaypostUITests ;;
+          esac
+          for name in $names; do
+            tests="$tests $pick:WaypostUITests/ScreenshotTests/test$name"
           done
-          if [ "${{ matrix.part }}" = rest ]; then tests="$tests -only-testing:WaypostUITests"; fi
           # iOS 27.1 only has the iPhone Duo, so the phone is picked from another 27 runtime.
           device=$(xcrun simctl list devices available -j | jq -r '
             [.devices | to_entries[] | select(.key | test("iOS-27-[02]$"))] | sort_by(.key)

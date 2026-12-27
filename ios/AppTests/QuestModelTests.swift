@@ -618,6 +618,29 @@ final class QuestModelTests: XCTestCase {
         guard case .content = model.details(of: "A1") else { return XCTFail() }
     }
 
+    func testWhatIsKeptSaysWhenTheServerLastSaidIt() async throws {
+        let first = await loaded()
+        XCTAssertEqual(try XCTUnwrap(first.asOf).timeIntervalSinceNow, 0, accuracy: 60)
+        first.discard()
+        let file = folder.appending(path: "state").path
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file)
+
+        server.goOffline()
+        let second = await loaded()
+        XCTAssertEqual(try XCTUnwrap(second.asOf).timeIntervalSince(old), 0, accuracy: 1)
+        // The same answer again is news too.
+        server.goOnline()
+        server.reply("GET", "state", 304)
+        await second.refresh()
+        XCTAssertEqual(try XCTUnwrap(second.asOf).timeIntervalSinceNow, 0, accuracy: 60)
+        second.discard()
+
+        server.goOffline()
+        let third = await loaded()
+        XCTAssertEqual(try XCTUnwrap(third.asOf).timeIntervalSinceNow, 0, accuracy: 60)
+    }
+
     func testOutOfReachWithNothingKeptSaysSo() async {
         server.goOffline()
         let model = await loaded()
@@ -1152,10 +1175,13 @@ final class QuestModelTests: XCTestCase {
             client: APIClient(baseURL: demo.server.address, token: DemoServer.token, transport: demo),
             language: "en", store: nil, placeKey: nil, defaults: defaults)
         await model.refresh()
-        XCTAssertEqual(model.page, .none)
-        model.place = QuestPlace(chapter: "C1", x: 0, y: 0, unit: 1)
+        XCTAssertEqual(model.page, .ready)
+        model.place = QuestPlace(chapter: "D1", x: 0, y: 0, unit: 1)
+        XCTAssertEqual(model.place?.chapter, "D1", "for as long as the app runs")
+        await model.openChapter("D1")
         model.needIcons([hexName(1)])
         await model.settled()
+        XCTAssertEqual(defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("quests.") }, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 }
@@ -1247,7 +1273,7 @@ final class QuestServerTests: XCTestCase {
         let store = store()
         store.enterDemo(language: "en")
         await store.quests?.refresh()
-        XCTAssertEqual(store.quests?.page, QuestModel.Page.none)
+        XCTAssertEqual(store.quests?.page, .ready)
         XCTAssertEqual(server.requests.count, 0)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
         store.leaveDemo()

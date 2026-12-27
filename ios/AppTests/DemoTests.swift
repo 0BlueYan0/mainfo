@@ -113,8 +113,17 @@ final class DemoTests: XCTestCase {
         notice.changeAddress()
         _ = notice.back()
         notice.toggle(\.death)
+        XCTAssertTrue(notice.knowsQuests)
+        XCTAssertFalse(notice.settings.quest)
         await notice.turnOff()
         XCTAssertEqual(notice.state, .off)
+
+        // Quests.
+        let quests = try await quests(store)
+        for chapter in quests.chapters.flatMap(\.chapters) { await quests.openChapter(chapter.id) }
+        await quests.refresh()
+        await quests.settled()
+        XCTAssertEqual(quests.page, .ready)
 
         model.stop()
         store.setActive(false)
@@ -437,30 +446,73 @@ final class DemoTests: XCTestCase {
 
     // MARK: Quests
 
-    func testThreeChaptersWithTheirStates() {
-        XCTAssertEqual(DemoQuests.chapters.map { $0.name.zh }, ["起步", "機器", "遠行"])
-        XCTAssertEqual(DemoQuests.chapters.map { $0.name.en }, ["First steps", "Machines", "Journeys"])
-        XCTAssertEqual(DemoQuests.chapters.map { $0.quests.count }, [6, 6, 6])
-        XCTAssertEqual(DemoQuests.chapters.map(\.done), [3, 1, 0])
-        XCTAssertEqual(
-            (0..<6).map { DemoQuests.chapters[0].state($0) },
-            [.done, .done, .done, .now, .later, .later])
-        XCTAssertEqual(
-            (0..<6).map { DemoQuests.chapters[2].state($0) },
-            [.now, .later, .later, .later, .later, .later])
-        XCTAssertEqual(DemoQuests.chapters[0].quests[2].zh, "第一台機器")
+    private func quests(_ store: ServerStore) async throws -> QuestModel {
+        let quests = try XCTUnwrap(store.quests)
+        quests.setVisible(true)
+        await waitFor("the quests") { quests.page == .ready }
+        return quests
     }
 
-    func testTheNotesZigZagDownTheBoard() {
-        let small = DemoQuests.Board(width: 390, large: false)
-        XCTAssertEqual(small.note.width, 140)
-        XCTAssertEqual(small.note.height, 108)
-        XCTAssertEqual((0..<3).map { small.spot($0).x }, [16, 234, 16])
-        XCTAssertEqual((0..<3).map { small.spot($0).y }, [20, 114, 208])
-        XCTAssertEqual(small.height, 20 + 5 * 94 + 108 + 40)
-        let large = DemoQuests.Board(width: 390, large: true)
-        XCTAssertEqual(large.note.width, 172)
-        XCTAssertEqual(large.spot(1).x, 202)
-        XCTAssertEqual(large.spot(1).y, 142)
+    func testTheQuestsOfTheDemoAreInEveryState() async throws {
+        let store = makeStore()
+        _ = try await enter(store, language: "zh-Hant")
+        let quests = try await quests(store)
+        let rows = quests.chapters.flatMap(\.chapters)
+        XCTAssertEqual(rows.map(\.chapter.title), ["起步", "機器", "遠行"])
+        XCTAssertEqual(rows.map(\.total), [6, 6, 6])
+        XCTAssertEqual(rows.map(\.done), [3, 1, 0])
+        XCTAssertEqual(quests.half.map(\.quest.title), ["電線"])
+        XCTAssertEqual(quests.half.map(\.percent), [34])
+        XCTAssertEqual(quests.unclaimed.sections.flatMap(\.quests).map(\.title), ["鐵器時代"])
+        XCTAssertEqual(
+            quests.open.sections.flatMap(\.quests).map(\.title), ["自動熔爐", "粉碎機", "地獄門"])
+        // The feed of the demo says that this one was finished.
+        let machine = try XCTUnwrap(rows[0].chapter.quests.first { $0.title == "第一台機器" })
+        XCTAssertEqual(quests.mark(of: machine.id), .done(unclaimed: false))
+        store.leaveDemo()
+    }
+
+    func testEveryQuestOfTheDemoHasContentAndItsPictures() async throws {
+        let store = makeStore()
+        _ = try await enter(store)
+        let quests = try await quests(store)
+        for chapter in quests.chapters.flatMap(\.chapters).map(\.chapter) {
+            await quests.openChapter(chapter.id)
+            await quests.settled()
+            for quest in chapter.quests {
+                guard case .content(let detail) = quests.details(of: quest.id) else {
+                    return XCTFail("\(quest.title ?? "")")
+                }
+                XCTAssertFalse(detail.tasks.isEmpty)
+                let progress = quests.progress(of: quest.id)?.tasks
+                if progress != nil { XCTAssertEqual(progress?.count, detail.tasks.count) }
+                for icon in [quest.icon].compactMap({ $0 }) + detail.tasks.compactMap(\.icon)
+                    + detail.rewards.compactMap(\.icon)
+                {
+                    XCTAssertNotNil(quests.picture(icon), icon)
+                }
+            }
+        }
+        let lamp = try XCTUnwrap(quests.chapters.first?.chapters.first?.chapter.quests.first)
+        XCTAssertEqual(lamp.title, "Crafting table")
+        store.leaveDemo()
+    }
+
+    func testWhatIsMissingLeadsThroughTheDemo() async throws {
+        let store = makeStore()
+        _ = try await enter(store)
+        let quests = try await quests(store)
+        let machines = try XCTUnwrap(quests.chapters.first?.chapters[1].chapter)
+        let drill = try XCTUnwrap(machines.quests.first { $0.title == "Diamond drill" })
+        XCTAssertEqual(quests.mark(of: drill.id), .locked)
+        XCTAssertEqual(quests.missing(for: drill.id).map(\.title), ["Alloy furnace", "Cables"])
+        store.leaveDemo()
+    }
+
+    func testThePicturesDrawnForTheAppAreWhole() {
+        for art in QuestArt.allCases {
+            XCTAssertNotNil(QuestImage.decode(art.png), "\(art)")
+            XCTAssertTrue(QuestModel.isName(art.name))
+        }
     }
 }

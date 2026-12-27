@@ -451,7 +451,7 @@ final class ServerStore {
         directory.appending(path: "quests-\(id.uuidString.lowercased())")
     }
 
-    private static func questPlaceKey(_ id: UUID) -> String {
+    static func questPlaceKey(_ id: UUID) -> String {
         "quests.place.\(id.uuidString.lowercased())"
     }
 

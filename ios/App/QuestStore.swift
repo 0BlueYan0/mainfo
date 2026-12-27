@@ -65,6 +65,20 @@ actor QuestStore {
         write(name, Envelope(language: language, tag: tag, etag: etag, data: data))
     }
 
+    /// The server still says the same. The date of the file is when it last did.
+    func confirmState() {
+        let file = folder.appending(path: "state")
+        closed.withLock { closed in
+            guard !closed else { return }
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        }
+    }
+
+    func stateDate() -> Date? {
+        let file = folder.appending(path: "state")
+        return (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+    }
+
     /// The server still has the book of this `etag`, now under another tag.
     func confirmBook(tag: String, etag: String?, language: String) {
         retag("book", tag, etag: etag, language: language)

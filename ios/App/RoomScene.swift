@@ -22,6 +22,7 @@ enum RoomLayout {
 
 #if canImport(SwiftUI)
 import SwiftUI
+import WaypostKit
 
 // MARK: - Drawing
 
@@ -527,6 +528,68 @@ struct QuestBoard: View {
             layers.append(stroke(circle(x, y, 13.5), \.nodeLine, 3))
         }
         return layers
+    }
+}
+
+/// The frame of a board of cork, 300 by 212.
+private struct CorkFrame: ViewModifier {
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: 272, height: 184)
+            .background(palette.cork.color, in: RoundedRectangle(cornerRadius: 8))
+            .padding(14)
+            .background(palette.wood.color, in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The board of a server without quests: only the pins are left.
+struct PinBoard: View {
+    @Environment(\.palette) private var palette
+
+    private static let pins: [(CGFloat, CGFloat)] = [
+        (-96, -52), (-20, -60), (70, -40), (-60, 34), (30, 40), (104, 52),
+    ]
+
+    var body: some View {
+        ZStack {
+            ForEach(Self.pins.indices, id: \.self) { index in
+                Circle().fill(palette.badge.color).frame(width: 12, height: 12)
+                    .offset(x: Self.pins[index].0, y: Self.pins[index].1)
+            }
+        }
+        .modifier(CorkFrame())
+    }
+}
+
+/// The board of someone with nothing to do: five quests that are all done, or all locked.
+struct PinnedQuests: View {
+    let isDone: Bool
+
+    @Environment(\.palette) private var palette
+
+    private static let quests: [(shape: QuestShape, x: CGFloat, y: CGFloat, radius: CGFloat, art: QuestArt)] = [
+        (.hexagon, -88, -30, 24, .pickGrey), (.rsquare, 88, -34, 22, .crystalBlue),
+        (.circle, -62, 52, 22, .ingotCopper), (.diamond, 66, 50, 24, .bookPurple), (.gear, 0, 0, 42, .gearGold),
+    ]
+
+    var body: some View {
+        ZStack {
+            Path(svg: "M48 62L136 92L224 58M136 92L74 144M136 92L202 142")
+                .stroke(palette.string.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .opacity(isDone ? 1 : 0.5)
+            ForEach(Self.quests.indices, id: \.self) { index in
+                let one = Self.quests[index]
+                QuestPicture(
+                    shape: one.shape, mark: isDone ? .done(unclaimed: false) : .locked,
+                    icon: QuestImage.decode(one.art.png)?.image, size: one.radius * 2.5, onCork: true
+                )
+                .offset(x: one.x, y: one.y)
+            }
+        }
+        .modifier(CorkFrame())
     }
 }
 

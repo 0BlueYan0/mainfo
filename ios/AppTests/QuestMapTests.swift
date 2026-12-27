@@ -155,6 +155,10 @@ final class QuestMapTests: XCTestCase {
     }
 
     func testTheSizesOfTheSpecPage() {
+        let alone = QuestNodeMetrics(radius: 42, shape: .gear, bigText: false, named: false)
+        XCTAssertFalse(alone.isNamed)
+        XCTAssertEqual(alone.iconSize, 42 * 1.12, accuracy: 1e-9)
+        XCTAssertEqual(alone.iconY, 0)
         let opened = QuestNodeMetrics(radius: 22, shape: .circle, bigText: false)
         XCTAssertEqual(opened.lineWidth, 1.98, accuracy: 0.001)
         XCTAssertEqual(opened.badgeRadius, 7.92, accuracy: 0.001)

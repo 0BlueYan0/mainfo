@@ -189,8 +189,8 @@ enum QuestMapDrawing {
         _ context: CGContext, radius r: Double, shape: QuestShape, look: QuestMapLook, selected: Bool,
         named: Bool, edge: Paint, palette: Palette, bigText: Bool, ink cache: QuestMapInk
     ) {
-        let metrics = QuestNodeMetrics(radius: r, shape: shape, bigText: bigText)
-        let isNamed = named && metrics.isNamed
+        let metrics = QuestNodeMetrics(radius: r, shape: shape, bigText: bigText, named: named)
+        let isNamed = metrics.isNamed
         let none = shape == .none
         let locked = look.mark == .locked
         if selected {
@@ -374,6 +374,17 @@ struct QuestPicture: View {
     let mark: QuestMark
     let icon: CGImage?
     let size: CGFloat
+    /// On a board, where the edge of a locked quest is as on the map.
+    var onCork = false
+
+    init(shape: QuestShape, mark: QuestMark, icon: CGImage?, size: CGFloat, onCork: Bool) {
+        self.shape = shape
+        title = nil
+        self.mark = mark
+        self.icon = icon
+        self.size = size
+        self.onCork = onCork
+    }
 
     init(quest: Quest, mark: QuestMark, icon: CGImage?, size: CGFloat) {
         shape = quest.shape
@@ -392,7 +403,7 @@ struct QuestPicture: View {
                 defer { UIGraphicsPopContext() }
                 context.translateBy(x: area.width / 2, y: area.height / 2)
                 // The brown edge of a locked quest does not show on a dark surface.
-                let edge = palette.dark && mark == .locked ? palette.muted : palette.questEdge
+                let edge = palette.dark && mark == .locked && !onCork ? palette.muted : palette.questEdge
                 QuestMapDrawing.drawNode(
                     context, radius: size * 0.4, shape: shape,
                     look: QuestMapLook(mark: mark, title: title, icon: icon), selected: false, named: false,

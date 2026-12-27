@@ -67,6 +67,21 @@ final class ScreenshotTests: XCTestCase {
         noticeScreens("large", Self.largeText)
     }
 
+    @MainActor
+    func testLightQuests() {
+        questScreens("light")
+    }
+
+    @MainActor
+    func testDarkQuests() {
+        questScreens("dark", ["-dark"])
+    }
+
+    @MainActor
+    func testLargeQuests() {
+        questScreens("large", Self.largeText)
+    }
+
     /// From a phone without a server into the demo, through all of it and out again. Real buttons
     /// and screens, which the tests of the models do not reach.
     @MainActor
@@ -123,10 +138,17 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shoot(app, "shot-demo-map-\(suffix)")
         openTab(app, "quests")
-        XCTAssertTrue(element(app, containing: "工作台").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, containing: "電線").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["切換伺服器"].exists)
         settle(app)
         shoot(app, "shot-demo-quest-\(suffix)")
+        app.buttons["quest-chapters"].firstMatch.tap()
+        let machines = app.buttons["chapter-D2"]
+        XCTAssertTrue(machines.waitForExistence(timeout: 5))
+        machines.tap()
+        XCTAssertTrue(app.buttons["換章節"].firstMatch.waitForExistence(timeout: 5))
+        settle(app)
+        shoot(app, "shot-demo-quest-map-\(suffix)")
 
         app.buttons["離開示範"].firstMatch.tap()
         XCTAssertTrue(app.buttons["先看看示範"].firstMatch.waitForExistence(timeout: 10))
@@ -495,6 +517,181 @@ final class ScreenshotTests: XCTestCase {
         see(failed, broken)
         _ = button(failed, "送一則測試通知")
         picture(failed, "bad")
+    }
+
+    /// The states of the quests in the design that `QuestMapPictureTests` does not draw, on a book
+    /// made up to have them. On the way it goes where the buttons lead and back.
+    @MainActor
+    private func questScreens(_ suffix: String, _ extra: [String] = []) {
+        func quests(_ flags: [String] = []) -> XCUIApplication {
+            let app = launch(["-sample", "-design"] + flags + extra)
+            openTab(app, "quests")
+            return app
+        }
+        func see(_ app: XCUIApplication, _ text: String) {
+            XCTAssertTrue(element(app, containing: text).waitForExistence(timeout: 20), text)
+        }
+        func button(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+            let found = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+            XCTAssertTrue(found.waitForExistence(timeout: 20), text)
+            return found
+        }
+        func picture(_ app: XCUIApplication, _ state: String) {
+            settle(app)
+            shoot(app, "shot-q-\(state)-\(suffix)")
+        }
+        /// Rows out of sight do not exist yet.
+        func reach(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+            let bar = app.buttons["tab-quests"].frame.minY
+            for _ in 0..<12 where !row.exists || row.frame.maxY > bar - 8 {
+                app.swipeUp(velocity: .slow)
+            }
+            XCTAssertTrue(row.exists, text)
+            return row
+        }
+        func close(_ app: XCUIApplication) {
+            button(app, "關閉").tap()
+            settle(app)
+        }
+        /// By its id: the page under the list of chapters has rows with the same names.
+        func pick(_ app: XCUIApplication, chapter: String) {
+            let row = app.buttons["chapter-\(chapter)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 20), chapter)
+            settle(app)
+            row.tap()
+            XCTAssertTrue(app.buttons["換章節"].waitForExistence(timeout: 5), chapter)
+        }
+        /// One of the quests that are still missing, which are on the map under them too.
+        func follow(_ app: XCUIApplication, _ name: String? = nil) {
+            var needs = app.buttons.matching(identifier: "quest-need")
+            if let name { needs = needs.matching(NSPredicate(format: "label BEGINSWITH %@", name)) }
+            XCTAssertTrue(needs.firstMatch.waitForExistence(timeout: 5), name ?? "a quest")
+            needs.firstMatch.tap()
+            settle(app)
+        }
+        /// Selects a quest on the map and opens it.
+        func open(_ app: XCUIApplication, _ name: String) {
+            let all = app.buttons["看全部"]
+            if all.exists { all.tap() }
+            settle(app)
+            button(app, name).tap()
+            let card = app.buttons["quest-card"]
+            XCTAssertTrue(card.waitForExistence(timeout: 5), name)
+            settle(app)
+            XCTAssertTrue(card.label.hasPrefix(name), "\(card.label) instead of \(name)")
+            card.tap()
+            see(app, "在章節地圖上看")
+        }
+
+        let app = quests()
+        see(app, "兩段式長距離輸送帶")
+        picture(app, "home")
+        reach(app, "獎勵還沒領").tap()
+        _ = reach(app, "風箱")
+        picture(app, "gift")
+        reach(app, "機械工坊").tap()
+        let clutch = reach(app, "切換軸")
+        picture(app, "open")
+        let place = clutch.frame.minY
+        clutch.tap()
+        see(app, "停下來")
+        picture(app, "d-now")
+        button(app, "在章節地圖上看").tap()
+        XCTAssertTrue(app.buttons["quest-card"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["換章節"].value as? String, "機械工坊")
+        picture(app, "tap")
+        // Back on the list everything is as it was, and nothing is left of the map.
+        button(app, "返回").tap()
+        settle(app)
+        XCTAssertFalse(app.buttons["換章節"].exists)
+        XCTAssertTrue(clutch.isHittable)
+        // Large text makes rows of different heights, which the lazy list only estimates above the
+        // screen.
+        let near = suffix == "large" ? 30.0 : 1
+        XCTAssertEqual(clutch.frame.minY, place, accuracy: near)
+        openTab(app, "home")
+        openTab(app, "quests")
+        settle(app)
+        XCTAssertEqual(clutch.frame.minY, place, accuracy: near * 2)
+
+        app.swipeDown(velocity: .fast)
+        app.swipeDown(velocity: .fast)
+        let chapters = app.buttons["quest-chapters"]
+        XCTAssertTrue(chapters.waitForExistence(timeout: 5))
+        chapters.tap()
+        pick(app, chapter: "AA")
+        for (name, state) in [
+            ("兩段式長距離輸送帶", "d-half"), ("風箱", "d-reward"), ("歡迎", "d-long"), ("厚鐵片", "d-done"), ("辣味派", "d-both"),
+            ("第一班車", "d-hide"), ("沒有名稱", "d-noname"),
+        ] {
+            open(app, name)
+            picture(app, state)
+            close(app)
+        }
+        picture(app, "nonamed")
+        open(app, "月台")
+        picture(app, "d-lock")
+        follow(app, "鋪好鐵道")
+        see(app, "0/64")
+        close(app)
+        XCTAssertTrue(app.buttons["quest-card"].label.hasPrefix("鋪好鐵道"))
+        // What this one needs is in another chapter, and the map goes along.
+        open(app, "替車廂上色")
+        picture(app, "d-half-locked")
+        follow(app)
+        close(app)
+        XCTAssertEqual(app.buttons["換章節"].value as? String, "大型工廠")
+        open(app, "自動化工廠")
+        picture(app, "d-many")
+        close(app)
+        app.buttons["換章節"].tap()
+        see(app, "農場與料理")
+        picture(app, "list")
+
+        let flat = quests(["-quests-flat"])
+        see(flat, "可以開始")
+        flat.buttons["quest-chapters"].tap()
+        XCTAssertTrue(flat.buttons["chapter-A5"].waitForExistence(timeout: 5))
+        picture(flat, "flat")
+        pick(flat, chapter: "A5")
+        XCTAssertEqual(flat.buttons["換章節"].value as? String, "沒有名稱")
+        picture(flat, "noname")
+
+        let load = quests(["-quests-load"])
+        see(load, "載入任務")
+        picture(load, "load")
+
+        let none = quests(["-quests-none"])
+        see(none, "這個伺服器沒有任務")
+        picture(none, "none")
+
+        let stuck = quests(["-quests-stuck"])
+        see(stuck, "沒有任何能做的任務")
+        picture(stuck, "stuck")
+
+        let full = quests(["-quests-full"])
+        see(full, "全部完成")
+        picture(full, "full")
+        button(full, "獎勵還沒領").tap()
+        _ = button(full, "新手村")
+        picture(full, "full-gift")
+
+        let off = quests(["-offline"])
+        see(off, "再試一次")
+        picture(off, "off")
+        off.buttons["quest-chapters"].tap()
+        pick(off, chapter: "E1")
+        see(off, "離線")
+        picture(off, "offmap")
+        // Never opened while there was a connection.
+        off.buttons["看全部"].tap()
+        settle(off)
+        off.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "可以開始")).firstMatch.tap()
+        XCTAssertTrue(off.buttons["quest-card"].waitForExistence(timeout: 5))
+        off.buttons["quest-card"].tap()
+        see(off, "連不上伺服器")
+        picture(off, "d-off")
     }
 
     /// Sends a text from the feed.

@@ -22,6 +22,10 @@ import WaypostKit
 /// followed) change that, `-test-fails`, `-test-hangs` and `-test-limited` what
 /// becomes of a test, and `-paste-short` and `-paste-address` have an address pasted already.
 ///
+/// The quests are those of `SampleQuests` with `-design`. `-quests-flat` has chapters without groups,
+/// `-quests-stuck` nothing to do, `-quests-full` all done, `-quests-none` no quests, and
+/// `-quests-load` never finishes reading them.
+///
 /// No sample ever asks mc-heads.net. With `-design`, Alex and Sam have heads and Kai has none.
 enum SampleData {
     /// Faces for the screenshots and the tests, 8 by 8. Alex's is a file as mc-heads.net sent it,
@@ -74,6 +78,9 @@ enum SampleData {
                 let name = "timeline-\(paired.server.id.uuidString.lowercased()).json"
                 try? JSONEncoder().encode(cache).write(to: directory.appending(path: name))
             }
+            if server.offline && server.design {
+                keepQuests(directory.appending(path: "quests-\(paired.server.id.uuidString.lowercased())"))
+            }
         }
         let store = ServerStore(directory: directory, tokens: tokens) { report in
             SampleTransport(server: server, report: report)
@@ -86,6 +93,7 @@ enum SampleData {
         let page = server.page
         let loads = !arguments.contains("-map-load")
         MapSource.page = { _ in SampleMapPage(page, loads: loads) }
+        UserDefaults.standard.removeObject(forKey: ServerStore.questPlaceKey(server.paired.server.id))
         // Which map was looked at last outlives the app, and would carry over to the next screen.
         UserDefaults.standard.removeObject(
             forKey: ServerStore.lastMapKey(server.paired.server.id))
@@ -94,6 +102,26 @@ enum SampleData {
         }
         if arguments.contains("-paste-short") { store.notice?.paste("api.day.app") }
         return store
+    }
+
+    /// What an earlier connection left: the book, how far everyone was, and the first chapter with
+    /// all it says. The others were never opened.
+    private static func keepQuests(_ folder: URL) {
+        let quests = SampleQuests.main
+        let language = NoticeModel.language(Bundle.main.preferredLocalizations)
+        let written = DispatchSemaphore(value: 0)
+        Task.detached {
+            let store = QuestStore(folder: folder)
+            await store.keepBook(MadeQuests.json(quests.book), etag: nil, tag: "made", language: language)
+            await store.keepState(MadeQuests.json(quests.state), etag: nil, language: language)
+            if let first = quests.chapters.first {
+                await store.keepChapter(
+                    first.id, MadeQuests.json(MadeQuests.details(first)), etag: nil, tag: "made",
+                    language: language)
+            }
+            written.signal()
+        }
+        written.wait()
     }
 }
 
@@ -121,6 +149,15 @@ private struct SampleServer: Sendable {
         }
     }
 
+    /// `nil` for no quests.
+    var quests: MadeQuests? {
+        if !design || arguments.contains("-quests-none") { return nil }
+        if arguments.contains("-quests-flat") { return SampleQuests.flat }
+        if arguments.contains("-quests-stuck") { return SampleQuests.stuck }
+        if arguments.contains("-quests-full") { return SampleQuests.full }
+        return SampleQuests.main
+    }
+
     var page: SampleMapPage.World {
         // Kai, where the camera starts without yourself on the map.
         SampleMapPage.World(pins: places, x: 196, z: 236)
@@ -141,11 +178,14 @@ private struct SampleServer: Sendable {
 
     /// Sam and Mia, who is away, are followed.
     var push: Data {
-        if arguments.contains("-push-off") { return Data(#"{"methods":["bark"],"state":"off"}"#.utf8) }
+        let kinds = #""kinds":["msg","mention","follow","death","advancement","quest"]"#
+        if arguments.contains("-push-off") {
+            return Data(#"{"methods":["bark"],\#(kinds),"state":"off"}"#.utf8)
+        }
         let state = arguments.contains("-push-failed") ? "failed" : "on"
         let followed = arguments.contains("-push-empty") ? "" : "\(DesignSample.sam),\(DesignSample.mia)"
         return Data(
-            #"{"methods":["bark"],"state":"\#(state)","url":"https://api.day.app/AbCdEf123456","msg":true,"mention":true,"follow":true,"death":false,"advancement":false,"followed":[\#(followed)]}"#
+            #"{"methods":["bark"],\#(kinds),"state":"\#(state)","url":"https://api.day.app/AbCdEf123456","msg":true,"mention":true,"follow":true,"death":false,"advancement":false,"quest":false,"followed":[\#(followed)]}"#
                 .utf8)
     }
 
@@ -163,7 +203,8 @@ private struct SampleServer: Sendable {
             let kai = arguments.contains("-kai")
             let me = kai ? DesignSample.kai : DesignSample.me
             let server =
-                arguments.contains("-map-nomap") ? DesignSample.otherServer : DesignSample.server
+                arguments.contains("-map-nomap") || arguments.contains("-quests-none")
+                ? DesignSample.otherServer : DesignSample.server
             var online = [DesignSample.alex, DesignSample.sam, DesignSample.kai]
             if arguments.contains("-map-four") {
                 online.insert(contentsOf: [DesignSample.mia, DesignSample.noah], at: 2)
@@ -407,6 +448,13 @@ private struct SampleTransport: HTTPTransport {
     func send(_ request: URLRequest) async throws -> HTTPReply {
         if server.offline { throw URLError(.notConnectedToInternet) }
         if let refusal = server.refusal { return HTTPReply(body: Data(), status: refusal) }
+        let path = request.url?.path.components(separatedBy: "/api/v1/").last ?? ""
+        if path == "quests" || path.hasPrefix("quests/") {
+            if server.arguments.contains("-quests-load") { return HTTPReply(body: Data(), status: 503, retryAfter: 2) }
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return server.quests?.answer(request.httpMethod ?? "", path, body ?? [:])
+                ?? HTTPReply(body: Data(#"{"error":"no_quests"}"#.utf8), status: 404)
+        }
         switch (request.httpMethod ?? "", request.url?.lastPathComponent ?? "") {
         case ("POST", "pair"): return HTTPReply(body: SampleServer.data("pair-response.json"), status: 200)
         case ("GET", "status"): return HTTPReply(body: try JSONEncoder().encode(server.status), status: 200)

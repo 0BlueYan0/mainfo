@@ -1,223 +1,257 @@
 import Foundation
+import WaypostKit
 
-/// A piece of the data of the demo in both languages, like what a server would send.
-struct DemoText: Equatable {
-    let en: String
-    let zh: String
-
-    init(_ en: String, _ zh: String) {
-        self.en = en
-        self.zh = zh
+/// Quests that are made up here, and answered as a server answers them.
+struct MadeQuests: Sendable {
+    enum State: Sendable {
+        /// With `gift` the reward is not taken yet.
+        case done(gift: Bool)
+        case half(Int, locked: Bool)
+        case open, locked
     }
 
-    var shown: String {
-        Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? zh : en
+    struct Task: Sendable {
+        let type: String
+        let title: String?
+        var have: Int64 = 0
+        let max: Int64
+        var icon: QuestArt?
     }
-}
 
-enum DemoQuestState {
-    case done, now, later
-}
-
-struct DemoChapter {
-    let name: DemoText
-    let quests: [DemoText]
-    /// How many from the start are done. The next one is in progress.
-    let done: Int
-
-    func state(_ index: Int) -> DemoQuestState {
-        index < done ? .done : index == done ? .now : .later
+    struct Reward: Sendable {
+        let type: String
+        var title: String?
+        var count: Int64?
+        var icon: QuestArt?
     }
-}
 
-/// The quest board of the demo. A real server has none yet.
-enum DemoQuests {
-    static let chapters = [
-        DemoChapter(
-            name: DemoText("First steps", "起步"),
-            quests: [
-                DemoText("Crafting table", "工作台"), DemoText("Iron age", "鐵器時代"),
-                DemoText("First machine", "第一台機器"), DemoText("Auto furnace", "自動熔爐"),
-                DemoText("Storage", "儲存系統"), DemoText("Jetpack", "噴射背包"),
-            ], done: 3),
-        DemoChapter(
-            name: DemoText("Machines", "機器"),
-            quests: [
-                DemoText("Generator", "發電機"), DemoText("Cables", "電線"),
-                DemoText("Crusher", "粉碎機"), DemoText("Alloy furnace", "合金爐"),
-                DemoText("Diamond drill", "鑽石鑽頭"), DemoText("Solar panel", "太陽能板"),
-            ], done: 1),
-        DemoChapter(
-            name: DemoText("Journeys", "遠行"),
-            quests: [
-                DemoText("Nether portal", "地獄門"), DemoText("Blaze rod", "烈焰桿"),
-                DemoText("Eye of ender", "終界之眼"), DemoText("Ender dragon", "終界龍"),
-                DemoText("Elytra", "鞘翅"), DemoText("Shulker box", "界伏盒"),
-            ], done: 0),
-    ]
+    struct Run: Sendable {
+        let text: String
+        var color: String?
+    }
 
-    /// Where the notes hang on a board of this width.
-    struct Board {
-        let width: Double
-        /// With large text the notes are bigger.
-        let large: Bool
+    struct Quest: Sendable {
+        let id: String
+        let title: String?
+        let x, y: Double
+        var size = 1.0
+        var shape = "circle"
+        var needs: [String] = []
+        let state: State
+        var icon: QuestArt?
+        var tasks: [Task] = []
+        var rewards: [Reward] = []
+        var text: [[Run]] = []
+        var repeats = false
+        var isOptional = false
+        var hidden: String?
+    }
 
-        var note: CGSize {
-            large ? CGSize(width: 172, height: 150) : CGSize(width: 140, height: 108)
+    struct Chapter: Sendable {
+        let id: String
+        let title: String?
+        /// The title of its group, which is also its id.
+        var group: String?
+        let quests: [Quest]
+    }
+
+    let chapters: [Chapter]
+
+    /// `nil` for what is not about quests.
+    func answer(_ method: String, _ path: String, _ body: [String: Any]) -> HTTPReply? {
+        switch (method, path) {
+        case ("GET", "quests"): return Self.reply(book)
+        case ("GET", "quests/state"): return Self.reply(state)
+        case ("POST", "quests/icons"):
+            var icons: [String: String] = [:]
+            for name in body["icons"] as? [String] ?? [] {
+                icons[name] = QuestArt(rawValue: name)?.png.base64EncodedString()
+            }
+            return Self.reply(["icons": icons])
+        case ("GET", _) where path.hasPrefix("quests/chapter/"):
+            guard let chapter = chapters.first(where: { path.hasSuffix("/" + $0.id) }) else {
+                return HTTPReply(body: Data(#"{"error":"no_chapter"}"#.utf8), status: 404)
+            }
+            return Self.reply(Self.details(chapter))
+        default: return nil
         }
-        private var gap: Double { large ? 122 : 94 }
-
-        /// The top left corner of a note. They zig and zag down the board.
-        func spot(_ index: Int) -> CGPoint {
-            CGPoint(
-                x: index.isMultiple(of: 2) ? 16 : width - 16 - note.width,
-                y: 20 + Double(index) * gap)
-        }
-
-        var height: Double { spot(5).y + note.height + 40 }
     }
-}
 
-#if canImport(SwiftUI)
-import SwiftUI
+    private static func reply(_ fields: [String: Any]) -> HTTPReply {
+        HTTPReply(body: json(fields), status: 200)
+    }
 
-/// The board of one chapter, and the menu that picks the chapter.
-struct DemoQuestScreen: View {
-    @State private var chapter = 0
-    @State private var choosing = false
+    static func json(_ fields: [String: Any]) -> Data {
+        try! JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+    }
 
-    @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var typeSize
+    var book: [String: Any] {
+        var groups: [String] = []
+        for case let group? in chapters.map(\.group) where !groups.contains(group) { groups.append(group) }
+        return [
+            "groups": groups.map { ["id": $0, "title": $0] },
+            "chapters": chapters.map { chapter -> [String: Any] in
+                var fields: [String: Any] = ["id": chapter.id, "quests": chapter.quests.map(Self.place)]
+                fields["title"] = chapter.title
+                fields["group"] = chapter.group
+                return fields
+            },
+        ]
+    }
 
-    /// How far each note hangs askew.
-    private static let turns: [Double] = [-2, 1.5, -1, 2, -1.5, 1]
+    private static func place(_ quest: Quest) -> [String: Any] {
+        var fields: [String: Any] = [
+            "id": quest.id, "x": quest.x, "y": quest.y, "size": quest.size, "shape": quest.shape,
+            "needs": quest.needs,
+        ]
+        fields["title"] = quest.title
+        fields["icon"] = quest.icon?.name
+        return fields
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            chapterButton
-                .padding(.leading, Metrics.edge)
-                .zIndex(1)
-            ScrollView {
-                GeometryReader { space in board(space.size.width) }
-                    .frame(height: DemoQuests.Board(width: 0, large: large).height)
+    var state: [String: Any] {
+        var done: [String] = []
+        var unclaimed: [String] = []
+        var open: [String] = []
+        var half: [[String: Any]] = []
+        for quest in chapters.flatMap(\.quests) {
+            switch quest.state {
+            case .done(let gift):
+                done.append(quest.id)
+                if gift { unclaimed.append(quest.id) }
+            case .open: open.append(quest.id)
+            case .half(let percent, let locked):
+                half.append([
+                    "id": quest.id, "percent": percent, "tasks": quest.tasks.map(\.have), "locked": locked,
+                ])
+            case .locked: break
             }
         }
-        .padding(.bottom, 8)
-        .overlay(alignment: .topLeading) {
-            if choosing { chapterMenu }
-        }
-        .background(palette.cork.color.ignoresSafeArea())
-        .foregroundStyle(palette.ink)
+        // Nothing here ever changes, so the tag does not either.
+        return ["book": "made", "done": done, "unclaimed": unclaimed, "open": open, "half": half]
     }
 
-    private var large: Bool { typeSize > .large }
-
-    private var chapterButton: some View {
-        Button {
-            choosing.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                IconView(.quests, size: 22, weight: 2.1)
-                Text(verbatim: DemoQuests.chapters[chapter].name.shown)
-                IconView(.chevron, size: 18, weight: 2.4)
+    static func details(_ chapter: Chapter) -> [String: Any] {
+        func about(_ quest: Quest) -> [String: Any] {
+            var fields: [String: Any] = [
+                "id": quest.id, "repeat": quest.repeats, "optional": quest.isOptional,
+            ]
+            fields["hidden"] = quest.hidden
+            guard quest.hidden != "all" else { return fields }
+            fields["tasks"] = quest.tasks.map { task -> [String: Any] in
+                var fields: [String: Any] = ["type": task.type, "max": task.max]
+                fields["title"] = task.title
+                fields["icon"] = task.icon?.name
+                return fields
             }
-            .font(.system(.body, design: .rounded, weight: .bold))
-            .padding(.horizontal, 20)
-            .frame(minHeight: 48)
-            .background(palette.pinBg.color, in: Capsule())
-            .foregroundStyle(palette.pinInk)
-        }
-        .buttonStyle(.steady)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    }
-
-    private var chapterMenu: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { choosing = false }
-                .accessibilityHidden(true)
-            MenuPanel(width: 200) {
-                ForEach(DemoQuests.chapters.indices, id: \.self) { index in
-                    Button {
-                        chapter = index
-                        choosing = false
-                    } label: {
-                        HStack {
-                            Text(verbatim: DemoQuests.chapters[index].name.shown)
-                            Spacer(minLength: 8)
-                            if index == chapter { IconView(.check, size: 20, weight: 2.4) }
-                        }
-                        .font(.system(.body, design: .rounded, weight: .bold))
-                        .padding(.horizontal, Metrics.edge)
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
+            fields["rewards"] = quest.rewards.map { reward -> [String: Any] in
+                var fields: [String: Any] = ["type": reward.type]
+                fields["title"] = reward.title
+                fields["count"] = reward.count
+                fields["icon"] = reward.icon?.name
+                return fields
+            }
+            fields["text"] = quest.text.map { runs in
+                [
+                    "runs": runs.map { run -> [String: Any] in
+                        var fields: [String: Any] = ["t": run.text]
+                        fields["c"] = run.color
+                        return fields
                     }
-                    .buttonStyle(.steady)
-                    .accessibilityAddTraits(index == chapter ? .isSelected : [])
-                }
+                ]
             }
-            .padding(.top, 56)
-            .padding(.leading, Metrics.edge)
+            return fields
         }
-    }
-
-    private func board(_ width: Double) -> some View {
-        let board = DemoQuests.Board(width: width, large: large)
-        let shown = DemoQuests.chapters[chapter]
-        return ZStack(alignment: .topLeading) {
-            Path { path in
-                for index in shown.quests.indices {
-                    let spot = board.spot(index)
-                    let pin = CGPoint(x: spot.x + board.note.width / 2, y: spot.y)
-                    if index == 0 { path.move(to: pin) } else { path.addLine(to: pin) }
-                }
-            }
-            .stroke(palette.string.color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-            .accessibilityHidden(true)
-            ForEach(shown.quests.indices, id: \.self) { index in
-                note(shown.quests[index], shown.state(index), size: board.note)
-                    .rotationEffect(.degrees(Self.turns[index]))
-                    .offset(x: board.spot(index).x, y: board.spot(index).y)
-            }
-        }
-        .frame(width: width, height: board.height, alignment: .topLeading)
-    }
-
-    private func note(_ name: DemoText, _ state: DemoQuestState, size: CGSize) -> some View {
-        let (paper, mark, ink, icon, label): (Paint, Paint, Paint, Icon, LocalizedStringKey) =
-            switch state {
-            case .done: (palette.note3, palette.quest, palette.questInk, .check, "Done")
-            case .now: (palette.note2, palette.ach, palette.achInk, .quest, "In progress")
-            case .later: (palette.note1, palette.leave, palette.leaveInk, .message, "Not started")
-            }
-        return VStack(spacing: 6) {
-            IconView(icon, size: 22, weight: 2.4)
-                .frame(width: 40, height: 40)
-                .background(mark.color, in: Circle())
-                .foregroundStyle(ink)
-            Text(verbatim: name.shown)
-                .font(.system(.body, design: .rounded, weight: .bold))
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.6)
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .frame(width: size.width, height: size.height, alignment: .top)
-        // The shadow of the paper alone. On the note, the text would have one too.
-        .background {
-            RoundedRectangle(cornerRadius: 8).fill(paper.color)
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
-        }
-        .foregroundStyle(palette.noteInk)
-        .overlay(alignment: .top) {
-            Circle().fill(palette.badge.color).frame(width: 14, height: 14).offset(y: -6)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: name.shown))
-        .accessibilityValue(Text(label))
+        return ["id": chapter.id, "quests": chapter.quests.map(about)]
     }
 }
-#endif
+
+/// The three chapters of the demo, as the design has them.
+enum DemoQuests {
+    static func made(zh: Bool) -> MadeQuests {
+        typealias Quest = MadeQuests.Quest
+        typealias Task = MadeQuests.Task
+        typealias Reward = MadeQuests.Reward
+        func say(_ en: String, _ zh_: String) -> String { zh ? zh_ : en }
+        func crystal(_ count: Int64) -> Reward {
+            Reward(type: "item", title: say("Crystal shard", "水晶碎片"), count: count, icon: .crystalBlue)
+        }
+        func copper(_ count: Int64) -> Reward {
+            Reward(type: "item", title: say("Copper ingot", "銅錠"), count: count, icon: .ingotCopper)
+        }
+        func redstone(_ count: Int64) -> Reward {
+            Reward(type: "item", title: say("Redstone", "紅石"), count: count, icon: .dustRed)
+        }
+        func xp(_ count: Int64) -> Reward { Reward(type: "xp", count: count) }
+        /// A quest that asks for what it is named after.
+        func quest(
+            _ id: String, _ title: String, _ x: Double, _ y: Double, _ shape: String, _ size: Double,
+            needs: [String] = [], _ state: MadeQuests.State, _ icon: QuestArt?, type: String = "item",
+            have: Int64 = 0, _ max: Int64, _ rewards: [Reward] = [], optional: Bool = false
+        ) -> Quest {
+            Quest(
+                id: id, title: title, x: x, y: y, size: size, shape: shape, needs: needs, state: state,
+                icon: icon,
+                tasks: [
+                    Task(type: type, title: title, have: have, max: max, icon: type == "item" ? icon : nil)
+                ],
+                rewards: rewards, isOptional: optional)
+        }
+        let done = MadeQuests.State.done(gift: false)
+        return MadeQuests(chapters: [
+            MadeQuests.Chapter(
+                id: "D1", title: say("First steps", "起步"),
+                quests: [
+                    quest("D11", say("Crafting table", "工作台"), 0, 0, "rsquare", 2, done, .gearCopper, 1, [crystal(2)]),
+                    quest(
+                        "D12", say("Iron age", "鐵器時代"), 2, 0, "hexagon", 1.25, needs: ["D11"], .done(gift: true), nil, 4,
+                        [crystal(4)]),
+                    quest(
+                        "D13", say("First machine", "第一台機器"), 4, -0.5, "gear", 1.5, needs: ["D12"], done, .blockGrey, 4),
+                    quest(
+                        "D14", say("Auto furnace", "自動熔爐"), 5.5, 1, "square", 1, needs: ["D13"], .open, .blockGold, 16,
+                        [crystal(16)]),
+                    quest(
+                        "D15", say("Storage", "儲存系統"), 4, 2.5, "diamond", 1.3, needs: ["D14"], .locked, nil, 1, [copper(8)]),
+                    quest(
+                        "D16", say("Jetpack", "噴射背包"), 2, 2.5, "heart", 1.5, needs: ["D15"], .locked, .blockPurple, 1,
+                        [redstone(8)]),
+                ]),
+            MadeQuests.Chapter(
+                id: "D2", title: say("Machines", "機器"),
+                quests: [
+                    quest("D21", say("Generator", "發電機"), 0, 0, "gear", 2, done, .gearGrey, 8, [redstone(2)]),
+                    quest(
+                        "D22", say("Cables", "電線"), 2, -1.5, "circle", 1, needs: ["D21"], .half(34, locked: false),
+                        .bookBlue, have: 22, 64, [crystal(8)]),
+                    quest("D23", say("Crusher", "粉碎機"), 2, 1.5, "gear", 1, needs: ["D21"], .open, .blockGrey, 16),
+                    quest("D24", say("Alloy furnace", "合金爐"), 4, 1.5, "gear", 1.25, needs: ["D23"], .locked, nil, 8, [xp(8)]),
+                    quest(
+                        "D25", say("Diamond drill", "鑽石鑽頭"), 5.5, 0, "octagon", 1.5, needs: ["D24", "D22"], .locked,
+                        .pickBlue, 1, [copper(2)]),
+                    quest(
+                        "D26", say("Solar panel", "太陽能板"), 4, -1.5, "hexagon", 1.25, needs: ["D22"], .locked,
+                        .bookGreen, 4),
+                ]),
+            MadeQuests.Chapter(
+                id: "D3", title: say("Journeys", "遠行"),
+                quests: [
+                    quest(
+                        "D31", say("Nether portal", "地獄門"), 0, 0, "pentagon", 2, .open, .blockGold, type: "go", 1,
+                        [xp(16)], optional: true),
+                    quest(
+                        "D32", say("Blaze rod", "烈焰桿"), 0, 2.5, "diamond", 1.3, needs: ["D31"], .locked, nil, 8, [xp(2)]),
+                    quest(
+                        "D33", say("Eye of ender", "終界之眼"), 2, 2.5, "circle", 1.25, needs: ["D32"], .locked,
+                        .blockBlue, 1),
+                    quest(
+                        "D34", say("Ender dragon", "終界龍"), 4, 1.5, "octagon", 2, needs: ["D33"], .locked, nil, type: "kill",
+                        1, [redstone(8)]),
+                    quest("D35", say("Elytra", "鞘翅"), 4, -0.75, "heart", 1.25, needs: ["D34"], .locked, nil, 1, [xp(4)]),
+                    quest(
+                        "D36", say("Shulker box", "界伏盒"), 6, 1.5, "rsquare", 1, needs: ["D34"], .locked, .blockGrey,
+                        16, [redstone(16)], optional: true),
+                ]),
+        ])
+    }
+}
