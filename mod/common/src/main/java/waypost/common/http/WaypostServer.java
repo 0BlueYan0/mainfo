@@ -54,6 +54,8 @@ import waypost.common.auth.RateLimiter;
 import waypost.common.push.BarkClient;
 import waypost.common.push.PushStore;
 import waypost.common.push.Pusher;
+import waypost.common.quest.QuestService;
+import waypost.common.quest.Reply;
 import waypost.common.store.EventStore;
 import waypost.common.store.Skins;
 
@@ -70,6 +72,12 @@ public final class WaypostServer {
     private static final int THREADS = 8;
     private static final int WAITING_REQUESTS = 64;
     private static final int MAX_BODY = 16 * 1024;
+    /** They wait for the game, so chat and the rest must not share them. */
+    private static final int QUEST_THREADS = 8;
+    private static final int WAITING_QUEST_REQUESTS = 256;
+    private static final Duration QUEST_PATIENCE = Duration.ofSeconds(3);
+    private static final int MAX_PICTURES = 64;
+    private static final String CHAPTER = "/api/v1/quests/chapter/";
 
     /** Deeper than any request of the protocol. */
     private static final int MAX_DEPTH = 32;
@@ -98,9 +106,20 @@ public final class WaypostServer {
      * @param requestTimeout for receiving a request, and again for sending the response
      * @param streamDrain    how long closing waits for streams to send their last events
      * @param streamQueue    events a stream may have waiting before it is dropped
+     * @param waitingQuests  requests for quests that may wait for a thread
+     * @param questPatience  how long one of them waits for the game before the phone is told to ask
+     *                       again
      */
     public record Tuning(Clock clock, Duration ping, Duration requestTimeout, Duration streamDrain,
-            Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue) {
+            Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue, int waitingQuests,
+            Duration questPatience) {
+        /** With the usual limits for quests. */
+        public Tuning(Clock clock, Duration ping, Duration requestTimeout, Duration streamDrain,
+                Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue) {
+            this(clock, ping, requestTimeout, streamDrain, cleanupPeriod, beforeCleanup,
+                    streamQueue, WAITING_QUEST_REQUESTS, QUEST_PATIENCE);
+        }
+
         public static final Tuning DEFAULT = new Tuning(Clock.systemUTC(), Duration.ofSeconds(15),
                 Duration.ofSeconds(10), Duration.ofSeconds(2), Duration.ofDays(1), () -> {}, 1000);
     }
@@ -170,12 +189,17 @@ public final class WaypostServer {
     private final BlueMap blueMap;
     private final MapRelay maps;
     private final MapSessions mapSessions;
+    /** Null if the server has no quests. */
+    private final QuestService quests;
+    private final ThreadPoolExecutor questRequests;
     private volatile boolean closing;
 
     /** Binds the address. No request is answered before {@link #start}. */
     public WaypostServer(WaypostCore core, WaypostConfig config, GameBridge game, UUID serverId,
             EventStore events, PairingService pairing,
-            Function<String, Optional<PairView>> pairViews, Tuning tuning) throws IOException {
+            Function<String, Optional<PairView>> pairViews, QuestService quests, Tuning tuning)
+            throws IOException {
+        this.quests = quests;
         this.core = core;
         this.config = config;
         this.game = game;
@@ -199,6 +223,10 @@ public final class WaypostServer {
         this.blueMap = new BlueMap(config.bluemapUrl(), tuning.clock());
         this.maps = new MapRelay(blueMap, threads("waypost-map"));
         this.mapSessions = new MapSessions(tuning.clock());
+        this.questRequests = new ThreadPoolExecutor(QUEST_THREADS, QUEST_THREADS, 30,
+                TimeUnit.SECONDS, new ArrayBlockingQueue<>(tuning.waitingQuests()),
+                threads("waypost-quests"));
+        questRequests.allowCoreThreadTimeOut(true);
         http.createContext("/", this::handle);
         // A full queue makes this throw, and the server then closes that connection.
         http.setExecutor(task -> requests.execute(() -> runWithDeadline(task)));
@@ -279,6 +307,8 @@ public final class WaypostServer {
         streams.shutdown(tuning.streamDrain());
         http.stop(0);
         maps.close();
+        // At once: all they do is wait for a game that may be stopping.
+        questRequests.shutdownNow();
         requests.shutdown();
         try {
             if (!requests.awaitTermination(1, TimeUnit.SECONDS)) {
@@ -423,7 +453,32 @@ public final class WaypostServer {
                     require(exchange, "POST");
                     revokeDevice(exchange);
                 }
+                case "/api/v1/quests" -> {
+                    require(exchange, "GET");
+                    quests(exchange, route[0], QuestService.Pending::book);
+                }
+                case "/api/v1/quests/state" -> {
+                    require(exchange, "GET");
+                    quests(exchange, route[0], QuestService.Pending::state);
+                }
+                case "/api/v1/quests/icons" -> {
+                    require(exchange, "POST");
+                    pictures(exchange, route[0]);
+                }
                 default -> {
+                    if (path.startsWith(CHAPTER)) {
+                        route[0] = "a chapter of the quests";
+                        require(exchange, "GET");
+                        String id = path.substring(CHAPTER.length());
+                        quests(exchange, route[0], pending -> {
+                            Reply reply = pending.chapter(id);
+                            if (reply == null) {
+                                throw new Refusal(404, "no_chapter");
+                            }
+                            return reply;
+                        });
+                        return;
+                    }
                     // Not the path as given: a mistyped pairing page would put its link in the log.
                     route[0] = "an unknown path";
                     throw new Refusal(404, "not_found");
@@ -820,6 +875,130 @@ public final class WaypostServer {
         return followed;
     }
 
+    /** What is answered from what the game was asked for. */
+    private interface Content {
+        Reply of(QuestService.Pending pending)
+                throws Refusal, QuestService.Unavailable, InterruptedException;
+    }
+
+    private void quests(HttpExchange exchange, String route, Content content)
+            throws IOException, Refusal {
+        DeviceStore.Device device = authenticate(exchange);
+        deadlines.get().disarm();
+        if (quests == null) {
+            throw new Refusal(404, "no_quests");
+        }
+        // Asked here, so that only the waiting is left to the other threads.
+        QuestService.Pending pending = quests.ask(language(exchange), device.player());
+        onQuestThread(exchange, route, () -> {
+            try {
+                reply(exchange, content.of(pending));
+            } catch (QuestService.Unavailable e) {
+                if (!e.later()) {
+                    throw new Refusal(404, "no_quests");
+                }
+                comeBack(exchange);
+            } catch (InterruptedException e) {
+                // The server is stopping.
+                exchange.close();
+            }
+        });
+    }
+
+    private void pictures(HttpExchange exchange, String route) throws IOException, Refusal {
+        authenticate(exchange);
+        JsonElement value = body(exchange).get("icons");
+        if (quests == null) {
+            throw new Refusal(404, "no_quests");
+        }
+        if (value == null || !value.isJsonArray()
+                || value.getAsJsonArray().size() > MAX_PICTURES) {
+            throw new Refusal(400, "bad_request");
+        }
+        List<String> codes = new ArrayList<>();
+        for (JsonElement element : value.getAsJsonArray()) {
+            if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+                throw new Refusal(400, "bad_request");
+            }
+            codes.add(element.getAsString());
+        }
+        onQuestThread(exchange, route, () -> reply(exchange, quests.pictures(codes)));
+    }
+
+    private void onQuestThread(HttpExchange exchange, String route, Answer answer)
+            throws IOException {
+        try {
+            questRequests.execute(() -> {
+                Deadline deadline = new Deadline();
+                deadlines.set(deadline);
+                // The body was read before, so there is none to wait for when answering.
+                deadline.bodyRead = true;
+                try {
+                    if (closing) {
+                        exchange.close();
+                        return;
+                    }
+                    answer(exchange, new String[] {route}, answer);
+                } finally {
+                    deadline.disarm();
+                    deadlines.remove();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            comeBack(exchange);
+        }
+    }
+
+    /** Without a body: the game is not ready, or too many wait for it. */
+    private void comeBack(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().set("Retry-After", "2");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        sendEmpty(exchange, 503);
+    }
+
+    private void reply(HttpExchange exchange, Reply reply) throws IOException {
+        exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
+        if (reply.etag() != null) {
+            exchange.getResponseHeaders().set("ETag", reply.etag());
+            if (matches(exchange.getRequestHeaders().get("If-None-Match"), reply.etag())) {
+                sendEmpty(exchange, 304);
+                return;
+            }
+        }
+        byte[] body = reply.json();
+        if (reply.gzip() != null && takesGzip(exchange)) {
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            body = reply.gzip();
+        }
+        send(exchange, 200, "application/json; charset=utf-8", body);
+    }
+
+    private static boolean takesGzip(HttpExchange exchange) {
+        for (String header : exchange.getRequestHeaders()
+                .getOrDefault("Accept-Encoding", List.of())) {
+            for (String part : header.split(",")) {
+                String[] coding = part.split(";");
+                if (coding[0].trim().equalsIgnoreCase("gzip")) {
+                    return coding.length < 2 || !coding[1].replace(" ", "")
+                            .matches("(?i)q=0(\\.0{0,3})?");
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String language(HttpExchange exchange) throws Refusal {
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query != null) {
+            for (String part : query.split("&")) {
+                if (part.startsWith("lang=") && LANGUAGES.contains(part.substring(5))) {
+                    return part.substring(5);
+                }
+            }
+        }
+        throw new Refusal(400, "bad_request");
+    }
+
     /** Hands a request to the threads of the map, which answer and close it. */
     private void onMapThread(HttpExchange exchange, String route, Answer answer)
             throws IOException, Refusal {
@@ -1089,7 +1268,11 @@ public final class WaypostServer {
 
     private void send(HttpExchange exchange, int status, String type, String content)
             throws IOException {
-        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        send(exchange, status, type, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void send(HttpExchange exchange, int status, String type, byte[] bytes)
+            throws IOException {
         exchange.getResponseHeaders().set("Content-Type", type);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         // A client that does not read, or a body it never finishes, must not keep the thread.

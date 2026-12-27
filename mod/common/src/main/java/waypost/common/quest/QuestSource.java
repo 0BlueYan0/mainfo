@@ -6,6 +6,10 @@ import java.util.concurrent.CompletableFuture;
 /**
  * Reads the quests from the running game. Called from HTTP threads and returns at once: the game
  * may only be read on its own thread, a little in every tick.
+ *
+ * <p>A future that fails with an {@link IllegalStateException} can work a moment later: the quests
+ * are being loaded, they keep changing, or too many wait for them. Any other failure means that
+ * this version of the quests cannot be read.
  */
 public interface QuestSource {
     /**

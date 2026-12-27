@@ -51,6 +51,29 @@ class WaypostConfigTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"", "minecraft-assets=off", "minecraft-assets=", "minecraft-assets=yes",
+        "minecraft-assets=true"})
+    void nothingOfMojangIsDownloadedWithoutTheWord(String line) throws IOException {
+        assertEquals(false, load(line).downloadAssets());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"minecraft-assets=download", "minecraft-assets =  Download "})
+    void downloadTurnsItOn(String line) throws IOException {
+        assertEquals(true, load(line).downloadAssets());
+    }
+
+    @Test
+    void theTemplateSaysWhatDownloadingMeans() throws IOException {
+        Path file = dir.resolve("new.properties");
+        WaypostConfig.load(file);
+        String template = Files.readString(file);
+        assertTrue(template.contains("minecraft-assets=off"));
+        assertTrue(template.contains("https://aka.ms/MinecraftEULA"));
+        assertTrue(template.contains("waypost/assets"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {
         "", "port=abc", "port=0", "port=70000", "bind=",
     })

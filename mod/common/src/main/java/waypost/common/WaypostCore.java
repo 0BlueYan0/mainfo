@@ -25,6 +25,9 @@ import waypost.common.http.WaypostServer;
 import waypost.common.push.BarkClient;
 import waypost.common.push.PushStore;
 import waypost.common.push.Pusher;
+import waypost.common.quest.GameFiles;
+import waypost.common.quest.QuestService;
+import waypost.common.quest.QuestSource;
 import waypost.common.store.EventPipeline;
 import waypost.common.store.EventStore;
 import waypost.common.store.Skins;
@@ -42,6 +45,7 @@ public final class WaypostCore implements Closeable {
     private final Skins skins;
     private final PushStore pushStore;
     private Pusher pusher;
+    private QuestService quests;
     /** Who each pairing link is for, which the page shows. At most one per player. */
     private final Map<String, PlayerRef> links = new HashMap<>();
     private WaypostServer server;
@@ -69,6 +73,16 @@ public final class WaypostCore implements Closeable {
         return start(dataDir, config, game, WaypostServer.Tuning.DEFAULT);
     }
 
+    /**
+     * @param quests null if the server has none
+     * @param files  null if there are no quests
+     */
+    public static WaypostCore start(Path dataDir, WaypostConfig config, GameBridge game,
+            QuestSource quests, GameFiles files) throws IOException {
+        return start(dataDir, config, game, WaypostServer.Tuning.DEFAULT, new BarkClient(),
+                quests, files);
+    }
+
     /** With other intervals and limits, for tests. */
     public static WaypostCore start(Path dataDir, WaypostConfig config, GameBridge game,
             WaypostServer.Tuning tuning) throws IOException {
@@ -78,6 +92,13 @@ public final class WaypostCore implements Closeable {
     /** With another way to reach Bark, for tests. */
     public static WaypostCore start(Path dataDir, WaypostConfig config, GameBridge game,
             WaypostServer.Tuning tuning, BarkClient bark) throws IOException {
+        return start(dataDir, config, game, tuning, bark, null, null);
+    }
+
+    /** With everything that can be replaced, for tests. */
+    public static WaypostCore start(Path dataDir, WaypostConfig config, GameBridge game,
+            WaypostServer.Tuning tuning, BarkClient bark, QuestSource quests, GameFiles files)
+            throws IOException {
         WaypostCore core = null;
         EventStore events = null;
         boolean started = false;
@@ -90,6 +111,11 @@ public final class WaypostCore implements Closeable {
             Skins skins = Skins.open(dataDir.resolve("skins.json"));
             PushStore pushStore = PushStore.open(dataDir.resolve("push.json"));
             core = new WaypostCore(config, tuning.clock(), devices, events, skins, pushStore);
+            if (quests != null) {
+                core.quests = new QuestService(
+                        quests, files, dataDir, config.downloadAssets(), tuning.clock(),
+                        tuning.questPatience());
+            }
             core.run(game, id, tuning, bark);
             started = true;
             return core;
@@ -111,7 +137,7 @@ public final class WaypostCore implements Closeable {
             throws IOException {
         // Binds first, which is what most likely fails, before there is any thread to stop.
         server = new WaypostServer(
-                this, config, game, id, events, pairing, this::pairView, tuning);
+                this, config, game, id, events, pairing, this::pairView, quests, tuning);
         pusher = new Pusher(pushStore, devices, game, skins, id, clock, bark);
         pipeline = new EventPipeline(events, QUEUE_CAPACITY, event -> {
             server.publish(event);
@@ -131,6 +157,9 @@ public final class WaypostCore implements Closeable {
                 LOG.error("Cannot delete expired events", e);
             }
         }, 0, tuning.cleanupPeriod().toMillis(), TimeUnit.MILLISECONDS);
+        if (quests != null) {
+            quests.start();
+        }
         server.start();
     }
 
@@ -277,6 +306,9 @@ public final class WaypostCore implements Closeable {
         }
         if (server != null) {
             server.close();
+        }
+        if (quests != null) {
+            quests.close();
         }
         if (pusher != null) {
             pusher.close();

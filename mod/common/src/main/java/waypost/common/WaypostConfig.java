@@ -16,11 +16,20 @@ import org.slf4j.LoggerFactory;
  * @param retentionDays how long events are kept; 0 keeps them forever
  * @param bluemapUrl    where BlueMap serves its web map, without a trailing slash; empty turns the
  *                      map off
+ * @param downloadAssets whether the pictures and Chinese names of the game may be downloaded from
+ *                      Mojang for the quests
  */
 public record WaypostConfig(
-        String publicUrl, String bind, int port, int retentionDays, String bluemapUrl) {
+        String publicUrl, String bind, int port, int retentionDays, String bluemapUrl,
+        boolean downloadAssets) {
     private static final Logger LOG = LoggerFactory.getLogger("Waypost");
     private static final WaypostConfig DEFAULTS = new WaypostConfig("", "127.0.0.1", 8765, 30, "http://127.0.0.1:8100");
+
+    /** Without downloading anything from Mojang. */
+    public WaypostConfig(
+            String publicUrl, String bind, int port, int retentionDays, String bluemapUrl) {
+        this(publicUrl, bind, port, retentionDays, bluemapUrl, false);
+    }
 
     private static final String TEMPLATE = """
             # The https:// address phones use to reach this server, for example https://waypost.example.com
@@ -37,6 +46,13 @@ public record WaypostConfig(
             # The web map of BlueMap on this server, which Waypost shows in the apps. BlueMap has no
             # login of its own, so it should only listen on 127.0.0.1. Leave empty to turn the map off.
             bluemap-url=http://127.0.0.1:8100
+
+            # The pictures and Chinese names of items of Minecraft itself, for the quests of FTB Quests.
+            # A server does not have them. Writing download here means that you agree to the Minecraft
+            # EULA (https://aka.ms/MinecraftEULA). Waypost then downloads the Chinese names and the game
+            # file of this version (about 30 MB) from Mojang into waypost/assets/. A game file BlueMap
+            # downloaded is used as it is. Leave off to download nothing.
+            minecraft-assets=off
             """;
 
     /**
@@ -76,7 +92,18 @@ public record WaypostConfig(
                 bind,
                 number(values, "port", 1, 65535, DEFAULTS.port, DEFAULTS.port),
                 number(values, "retention-days", 0, 36500, DEFAULTS.retentionDays, 0),
-                blueMapAddress(values.getProperty("bluemap-url", DEFAULTS.bluemapUrl).trim()));
+                blueMapAddress(values.getProperty("bluemap-url", DEFAULTS.bluemapUrl).trim()),
+                download(values.getProperty("minecraft-assets", "off").trim()));
+    }
+
+    private static boolean download(String value) {
+        if (value.equalsIgnoreCase("download")) {
+            return true;
+        }
+        if (!value.isEmpty() && !value.equalsIgnoreCase("off")) {
+            LOG.warn("minecraft-assets must be off or download, using off");
+        }
+        return false;
     }
 
     /** The address without trailing slashes, or empty if it cannot be used. */

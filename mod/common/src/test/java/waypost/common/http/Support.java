@@ -30,6 +30,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.zip.GZIPInputStream;
+import java.io.ByteArrayInputStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import waypost.common.Event;
@@ -40,6 +42,8 @@ import waypost.common.PlayerRef;
 import waypost.common.WaypostConfig;
 import waypost.common.WaypostCore;
 import waypost.common.push.BarkClient;
+import waypost.common.quest.GameFiles;
+import waypost.common.quest.QuestSource;
 
 /** A core with a fake game, and a client that speaks HTTP over a plain socket. */
 final class Support {
@@ -158,6 +162,14 @@ final class Support {
     static WaypostServer.Tuning tuning(Clock clock) {
         return new WaypostServer.Tuning(clock, Duration.ofMillis(100), Duration.ofSeconds(3),
                 Duration.ofSeconds(1), Duration.ofDays(1), () -> {}, 1000);
+    }
+
+    /** With other limits for requests for quests. */
+    static WaypostServer.Tuning questTuning(Clock clock, int waiting, Duration patience) {
+        WaypostServer.Tuning usual = tuning(clock);
+        return new WaypostServer.Tuning(clock, usual.ping(), usual.requestTimeout(),
+                usual.streamDrain(), usual.cleanupPeriod(), usual.beforeCleanup(),
+                usual.streamQueue(), waiting, patience);
     }
 
     /** A running core. Closing it closes every stream opened through it. */
@@ -294,6 +306,24 @@ final class Support {
             return stream;
         }
 
+        /** With quests and limits of its own for them. */
+        Fixture(Path dir, QuestSource quests, GameFiles files, WaypostServer.Tuning tuning)
+                throws IOException {
+            this.dir = dir;
+            core = WaypostCore.start(
+                    dir, config(PUBLIC_URL), game, tuning, new BarkClient(), quests, files);
+            port = core.port();
+        }
+
+        /** With quests, which come from the test instead of a game. */
+        Fixture(Path dir, QuestSource quests, GameFiles files) throws IOException {
+            this.dir = dir;
+            // Long, so that a busy machine does not turn an answer into "come again".
+            core = WaypostCore.start(dir, config(PUBLIC_URL), game,
+                    questTuning(clock, 256, Duration.ofSeconds(30)), new BarkClient(), quests, files);
+            port = core.port();
+        }
+
         @Override
         public void close() throws IOException {
             core.close();
@@ -379,6 +409,13 @@ final class Support {
             body = new Chunked(in).readAllBytes();
         } else {
             body = new byte[0];
+        }
+        if ("gzip".equals(headers.get("content-encoding"))) {
+            try {
+                body = new GZIPInputStream(new ByteArrayInputStream(body)).readAllBytes();
+            } catch (IOException e) {
+                // Tests of the map send what only claims to be compressed.
+            }
         }
         return new Response(Integer.parseInt(status.split(" ")[1]), headers,
                 new String(body, StandardCharsets.UTF_8));

@@ -24,6 +24,8 @@ public record QuestState(Set<String> chapters, Map<String, Entry> quests) {
      * @param ready     nothing before it is missing, and it is not waiting to be repeated
      * @param percent   0 to 100. A quest is done when {@code done} says so, not at 100
      * @param tasks     the progress of each task, in the order of the book
+     *                  Shorter than there if the game shows a task only once those before it are
+     *                  done: what is said about the others must not be sent
      * @param unclaimed done, with a reward this player has not taken yet
      */
     public record Entry(boolean done, boolean ready, int percent, List<Long> tasks,
