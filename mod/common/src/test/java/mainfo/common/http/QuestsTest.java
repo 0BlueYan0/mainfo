@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -768,10 +769,13 @@ class QuestsTest {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
             Future<Response> answer = pool.submit(() -> fixture.get(BOOK, token));
-            await(() -> quests.books.get() == 1);
-            Set<Thread> waiting = questThreads();
-            waiting.removeAll(before);
-            assertFalse(waiting.isEmpty());
+            // The game is asked before the thread which waits for it is made.
+            Set<Thread> waiting = new HashSet<>();
+            await(() -> {
+                waiting.addAll(questThreads());
+                waiting.removeAll(before);
+                return !waiting.isEmpty();
+            });
             fixture.core.close();
             // Closing does not wait for them either way: they have to be told to stop.
             await(() -> waiting.stream().noneMatch(Thread::isAlive));
