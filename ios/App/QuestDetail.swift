@@ -170,17 +170,22 @@ struct QuestSheet: View {
             }
         case .content(let detail):
             if detail.hidden == .all {
-                secret
+                secret(Text("Shown once the quests before it are done"))
             } else {
                 tasks(detail, of: quest)
                 rewards(detail, of: quest)
-                if detail.hidden == .text { secret } else { text(detail) }
+                if detail.hidden == .text {
+                    // Also when nothing before it is missing.
+                    secret(Text("Shown once this quest is done"))
+                } else {
+                    text(detail)
+                }
             }
         }
     }
 
-    private var secret: some View {
-        panel(.eyeOff, Text("Shown once the quests before it are done")) { EmptyView() }
+    private func secret(_ until: Text) -> some View {
+        panel(.eyeOff, until) { EmptyView() }
     }
 
     private func panel(_ icon: Icon, _ text: Text, @ViewBuilder button: () -> some View) -> some View {

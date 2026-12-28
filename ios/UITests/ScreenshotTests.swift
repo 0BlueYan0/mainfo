@@ -623,7 +623,7 @@ final class ScreenshotTests: XCTestCase {
         pick(app, chapter: "AA")
         for (name, state) in [
             ("兩段式長距離輸送帶", "d-half"), ("風箱", "d-reward"), ("歡迎", "d-long"), ("厚鐵片", "d-done"), ("辣味派", "d-both"),
-            ("第一班車", "d-hide"), ("沒有名稱", "d-noname"),
+            ("第一班車", "d-hide"), ("神秘的包裹", "d-secret"), ("沒有名稱", "d-noname"),
         ] {
             open(app, name)
             picture(app, state)

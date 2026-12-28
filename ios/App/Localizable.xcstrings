@@ -3481,6 +3481,22 @@
         }
       }
     },
+    "Shown once this quest is done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown once this quest is done"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成這個任務才看得到"
+          }
+        }
+      }
+    },
     "Shown once the quests before it are done" : {
       "localizations" : {
         "en" : {

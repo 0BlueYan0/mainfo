@@ -170,6 +170,11 @@ enum SampleQuests {
                     id: at(11), title: "替車廂上色", x: 6, y: 1, shape: "rsquare", needs: [id("C2", 0)],
                     state: .half(50, locked: true), icon: .gearGold, tasks: [item("油漆刷", 1, 2, .pickGrey)],
                     hidden: "text"),
+                // Nothing before it is missing, and its text is secret all the same.
+                Quest(
+                    id: at(36), title: "神秘的包裹", x: -5.5, y: 2, shape: "rsquare", needs: [at(0)],
+                    state: .open, icon: .blockGrey, tasks: [item("包裹", 0, 1, .blockGrey)],
+                    rewards: [thing("煤炭", 2, .dustGrey)], hidden: "text"),
             ]
                 + (0..<24).map { index in
                     let one = grown(index + 12, "AA", 60, shape: "gear", state: index < 16 ? done : .locked)

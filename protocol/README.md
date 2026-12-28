@@ -111,7 +111,7 @@ The quests of FTB Quests, for one player and in one language, `zh-Hant` or `en`.
 
 `links` are places where a chapter shows a quest of another chapter again. They do not count for its progress.
 
-`quests/chapter/<id>` has what the quests of a chapter say. `tasks` are in the order of the game, without those it only shows once the ones before them are done, with a `type` of `item`, `kill`, `go` (somewhere), `goal` (an advancement), `check` (ticked by the player) or `other`, and the `max` to reach. `rewards` have a `type` of `item`, `xp`, `levels`, `random`, `choice` or `other`. Both can have a `title`, an `icon` and, for rewards, a `count`. Treat a `type` you do not know as `other`. `repeat` and `optional` are left out if false. `hidden` is `text` if the game does not show the text yet, and `all` if it shows only the title.
+`quests/chapter/<id>` has what the quests of a chapter say. `tasks` are in the order of the game, without those it only shows once the ones before them are done, with a `type` of `item`, `kill`, `go` (somewhere), `goal` (an advancement), `check` (ticked by the player) or `other`, and the `max` to reach. `rewards` have a `type` of `item`, `xp`, `levels`, `random`, `choice` or `other`. Both can have a `title`, an `icon` and, for rewards, a `count`. Treat a `type` you do not know as `other`. `repeat` and `optional` are left out if false. `hidden` is `text` if the game does not show the text until the quest itself is done, and `all` if it shows only the title until the quest can be started.
 
 `text` is a list of paragraphs. One is either `{"divider": true}` or has `runs` of text `t` with the same style: `b` bold, `i` italic, and `c` one of the 16 color names of Minecraft, such as `gold` or `dark_red`.
 
