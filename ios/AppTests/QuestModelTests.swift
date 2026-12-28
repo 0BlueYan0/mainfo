@@ -498,7 +498,7 @@ final class QuestModelTests: XCTestCase {
     }
 
     func testWhileTheServerReadsItIsAskedAgainAfterTwoSeconds() async {
-        server.reply("GET", "state", 503)
+        server.reply("GET", "state", 503, retryAfter: 2)
         let model = model()
         model.setActive(true)
         model.setVisible(true)
@@ -511,7 +511,7 @@ final class QuestModelTests: XCTestCase {
         await waitFor("ready") { model.page == .ready && ticks.durations.count == 2 }
         XCTAssertEqual(ticks.durations.last, .seconds(30))
 
-        server.reply("GET", "state", 503)
+        server.reply("GET", "state", 503, retryAfter: 2)
         ticks.end()
         await waitFor("busy again") { ticks.durations.count == 3 }
         XCTAssertEqual(ticks.durations.last, .seconds(2))
@@ -522,6 +522,83 @@ final class QuestModelTests: XCTestCase {
         ticks.end()
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(count("quests/state"), 3)
+    }
+
+    /// What a proxy answers while the server behind it is down.
+    func testA503WithoutATimeMeansThatTheServerIsOutOfReach() async {
+        server.reply("GET", "state", 503)
+        let model = model()
+        model.setActive(true)
+        model.setVisible(true)
+        await waitFor("wait") { ticks.durations.count == 1 }
+        XCTAssertEqual(ticks.durations, [.seconds(30)])
+        XCTAssertEqual(model.page, .offline)
+
+        reply(state: Make.state(open: ["A1"]))
+        ticks.end()
+        await waitFor("ready") { model.page == .ready && ticks.durations.count == 2 }
+        server.reply("GET", "state", 503)
+        ticks.end()
+        await waitFor("down again") { ticks.durations.count == 3 }
+        XCTAssertEqual(ticks.durations.last, .seconds(30))
+        XCTAssertEqual(model.page, .ready)
+        XCTAssertTrue(model.isStale)
+    }
+
+    func testAServerThatIsBusyWithoutEndIsOutOfReach() async {
+        server.reply("GET", "state", 503, retryAfter: 2)
+        let model = model()
+        model.setActive(true)
+        model.setVisible(true)
+        for round in 1...QuestModel.busyLimit {
+            await waitFor("round \(round)") { ticks.durations.count == round }
+            XCTAssertEqual(ticks.durations.last, .seconds(2), "round \(round)")
+            XCTAssertEqual(model.page, .loading, "round \(round)")
+            ticks.end()
+        }
+        for round in 1...2 {
+            await waitFor("given up \(round)") { ticks.durations.count == QuestModel.busyLimit + round }
+            XCTAssertEqual(ticks.durations.last, .seconds(30))
+            XCTAssertEqual(model.page, .offline)
+            ticks.end()
+        }
+        // Then it is started, and at first really is busy.
+        server.goOffline()
+        await waitFor("off") { ticks.durations.count == QuestModel.busyLimit + 3 }
+        ticks.end()
+        await waitFor("still off") { ticks.durations.count == QuestModel.busyLimit + 4 }
+        server.goOnline()
+        ticks.end()
+        await waitFor("busy") { ticks.durations.count == QuestModel.busyLimit + 5 }
+        XCTAssertEqual(ticks.durations.last, .seconds(2))
+        XCTAssertEqual(model.page, .loading)
+        reply(state: Make.state(open: ["A1"]))
+        ticks.end()
+        await waitFor("ready") { model.page == .ready }
+    }
+
+    func testAChapterThatIsBusyWithoutEndIsOutOfReach() async {
+        server.reply("GET", "C1", 503, retryAfter: 2)
+        let model = model()
+        model.setActive(true)
+        model.setVisible(true)
+        await waitFor("first") { ticks.durations.count == 1 }
+        await model.openChapter("C1")
+        // The first answer was that to opening it, the others those of the rounds after it.
+        for round in 1...QuestModel.busyLimit {
+            await waitFor("round \(round)") { ticks.durations.count == round + 1 }
+            XCTAssertEqual(ticks.durations.last, .seconds(2), "round \(round)")
+            XCTAssertEqual(model.details(of: "A1"), .loading, "round \(round)")
+            ticks.end()
+        }
+        await waitFor("given up") { ticks.durations.count == QuestModel.busyLimit + 2 }
+        XCTAssertEqual(ticks.durations.last, .seconds(30))
+        XCTAssertEqual(model.details(of: "A1"), .offline)
+        XCTAssertEqual(model.page, .ready)
+
+        server.reply("GET", "C1", 200, Make.details("C1", ["A1"]))
+        ticks.end()
+        await waitFor("there") { model.details(of: "A1") != .offline }
     }
 
     func testAsksOnlyWhileTheTabAndTheAppAreInFront() async {
@@ -1008,7 +1085,7 @@ final class QuestModelTests: XCTestCase {
     }
 
     func testAChapterStillBeingReadIsAskedForSoonWithNoRoundUnderWayAndNotAfterLeaving() async {
-        server.reply("GET", "C1", 503)
+        server.reply("GET", "C1", 503, retryAfter: 2)
         let model = model()
         model.setActive(true)
         model.setVisible(true)
@@ -1105,7 +1182,7 @@ final class QuestModelTests: XCTestCase {
                 Make.chapter("C1", [Make.quest("A1")]), Make.chapter("C2", [Make.quest("B1")]),
             ]))
         server.reply("GET", "C1", 200, Make.details("C1", ["A1"]), etag: "\"c1\"")
-        server.reply("GET", "C2", 503)
+        server.reply("GET", "C2", 503, retryAfter: 2)
         let model = model()
         model.setActive(true)
         model.setVisible(true)

@@ -149,6 +149,8 @@ final class QuestModel {
     static let pace = Duration.seconds(30)
     /// While the server still reads the quests.
     static let busyPace = Duration.seconds(2)
+    /// At least half a minute of them, far more than the largest pack took.
+    static let busyLimit = 15
     static let pictureBatch = 64
     static let pictureLimit = 1024
 
@@ -209,7 +211,9 @@ final class QuestModel {
     /// Asked for again while a question was on its way, whose answer may be older than the reason.
     @ObservationIgnored private var again = false
     @ObservationIgnored private var timer: Task<Void, Never>?
-    /// A chapter was answered with `503` while a round was under way.
+    /// Answers in a row that said to ask again in a moment.
+    @ObservationIgnored private var busyAnswers = 0
+    /// Such an answer came for a chapter while a round was under way.
     @ObservationIgnored private var chapterWaits = false
     @ObservationIgnored private var confirming: [String: Task<Outcome, Never>] = [:]
     /// Pictures the server said it does not know, not asked for again until the book changes.
@@ -374,7 +378,9 @@ final class QuestModel {
             repeat {
                 again = false
                 chapterWaits = false
+                let before = busyAnswers
                 let outcome = await pass()
+                if busyAnswers == before { busyAnswers = 0 }
                 wait = outcome == .busy ? Self.busyPace : Self.pace
                 // Once, or a chapter that stays gone would be asked for without end.
                 if outcome == .gone && mayReask {
@@ -486,7 +492,7 @@ final class QuestModel {
             await forget()
         } catch APIError.unauthorized, APIError.notAllowed {
             refused = true
-        } catch APIError.server(status: 503) {
+        } catch APIError.busy where isWorthWaiting() {
             guard !discarded else { return .ok }
             page = indexed ? .ready : .loading
             isStale = false
@@ -498,6 +504,13 @@ final class QuestModel {
             isStale = indexed
         }
         return .ok
+    }
+
+    /// The mod needs seconds to read the quests. A proxy that says the same without a server behind
+    /// it would do so for as long as the server is down.
+    private func isWorthWaiting() -> Bool {
+        busyAnswers += 1
+        return busyAnswers <= Self.busyLimit
     }
 
     private func bookChanged(_ book: QuestBook) async {
@@ -596,7 +609,7 @@ final class QuestModel {
             bookSuspect = true
             await store?.dropChapter(id)
             return .gone
-        } catch APIError.server(status: 503) {
+        } catch APIError.busy where isWorthWaiting() {
             return .busy
         } catch APIError.unauthorized, APIError.notAllowed {
             refused = true

@@ -95,6 +95,18 @@ struct ErrorTests {
         }
     }
 
+    /// A proxy without a server behind it answers 503 as well.
+    @Test(arguments: [("2", .busy), (nil, .server(status: 503)), ("soon", .server(status: 503))]
+        as [(String?, APIError)])
+    func only503WithATimeMeansBusy(header: String?, expected: APIError) async {
+        let reply = HTTPReply(
+            body: Data(), status: 503, retryAfter: HTTPReply.seconds(retryAfter: header))
+        let client = client(FakeTransport(responses: [.success(reply)]))
+        await #expect(throws: expected) {
+            try await client.questProgress(language: "en", etag: nil)
+        }
+    }
+
     @Test(arguments: ["", "[]", #"{"events":1}"#, #"{"events":null}"#])
     func unreadableSuccessBodiesDoNotCrash(body: String) async {
         let client = client(FakeTransport(200, Data(body.utf8)))

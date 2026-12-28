@@ -121,7 +121,7 @@ The quests of FTB Quests, for one player and in one language, `zh-Hant` or `en`.
 
 `quests/icons` takes at most 64 names and answers with PNG files in Base64. Names it does not know are left out. A name always stands for the same picture, so keep them. A picture is square.
 
-A `404` with `no_quests`, or with `not_found` from a mod that is too old, means that there are no quests. A `404` with `no_chapter` only means that this chapter is gone or hidden by now: ask for the book again. While the server still reads them the answer is a `503` with a `Retry-After` header.
+A `404` with `no_quests`, or with `not_found` from a mod that is too old, means that there are no quests. A `404` with `no_chapter` only means that this chapter is gone or hidden by now: ask for the book again. While the server still reads them the answer is a `503` with a `Retry-After` header. A proxy can answer `503` too when the server is not running, so take one without that header, or one that does not end, as a server that cannot be reached.
 
 ## Notifications
 

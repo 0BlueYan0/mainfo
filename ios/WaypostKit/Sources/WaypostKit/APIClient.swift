@@ -27,6 +27,8 @@ public enum APIError: Error, Equatable, Sendable {
     case pushFailed
     /// How long the server says to wait, from 1 to 60 seconds, when it says so.
     case rateLimited(retryAfter: Int?)
+    /// The mod is not ready yet and says to ask again in a moment.
+    case busy
     case server(status: Int)
     /// The server reported success with something this app cannot read.
     case invalidResponse
@@ -53,6 +55,8 @@ public enum APIError: Error, Equatable, Sendable {
         case 429: self = .rateLimited(retryAfter: retryAfter)
         // A proxy in front of the server answers 502 too.
         case 502 where Self.code(in: body) == "push_failed": self = .pushFailed
+        // A proxy answers 503 too when there is no server behind it, usually without the header.
+        case 503 where retryAfter != nil: self = .busy
         default: self = .server(status: status)
         }
     }
