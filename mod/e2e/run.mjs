@@ -876,6 +876,19 @@ async function quests() {
   check('the other team still does not see it', !(await told(a)).includes(Q.NEVER));
   check('it is not on the timeline', matching(await history(a), 'quest').length === 2, matching(await history(a), 'quest'));
 
+  // ---- a quest that FTB Quests tells of more than once ----
+  // The quest is done with its first task. The extra one, finished within two seconds, looks like
+  // a quest that a command completed. Both in one write, so that the time does not run out.
+  await console_(`ftbquests change_progress BotA complete ${Q.ROOF_TASK}\nftbquests change_progress BotA complete ${Q.ROOF_EXTRA}`);
+  // Here the whole quest is marked first, and each of its tasks looks like that.
+  await console_(`ftbquests change_progress BotA complete ${Q.WALL}`);
+  const built = await stateWhen(a, (s) => s.done.length === 4);
+  const timeline = matching(await history(b), 'quest');
+  for (const [id, title, how] of [[Q.ROOF, 'Build a roof', 'whose extra task is finished right after it'], [Q.WALL, 'Build a wall', 'with an extra task, finished by a command,']]) {
+    const seen = timeline.filter((e) => e.text === title);
+    check(`a quest ${how} is on the timeline once`, built.done.includes(id) && seen.length === 1, [built.done, seen]);
+  }
+
   // ---- the players are gone ----
   const answers = async (token) => ({ state: (await ask(token, '/state')).body, book: (await ask(token, '')).body });
   const online = { a: await answers(a), b: await answers(b) };
@@ -893,7 +906,7 @@ async function quests() {
   await startServer();
   const later = { a: await answers(a), b: await answers(b), c: await answers(c) };
   check('nobody has been in the game since the restart, and the progress is there', JSON.stringify(later.a.state.done) === JSON.stringify(online.a.state.done)
-    && later.a.state.done.length === 2
+    && later.a.state.done.length === 4
     && JSON.stringify(later.b) === JSON.stringify(online.b), later);
   check('a reward is taken by one player and not by the other', later.a.state.unclaimed.length === 0
     && later.c.state.unclaimed.join() === Q.STONE, [idA, idC, later.a.state, later.c.state]);

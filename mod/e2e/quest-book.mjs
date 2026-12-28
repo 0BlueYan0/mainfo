@@ -14,6 +14,10 @@ export const LAST = '1C00000000000004';
 export const NEVER = '1C00000000000005';
 export const COVERED = '1C00000000000006';
 export const LOFT = '1C00000000000007';
+export const ROOF = '1C00000000000008';
+export const WALL = '1C00000000000009';
+export const ROOF_TASK = '1E00000000000008';
+export const ROOF_EXTRA = '1E00000000000009';
 export const LINK = '1D00000000000001';
 export const STONE_REWARD = '1F00000000000001';
 
@@ -36,6 +40,9 @@ export const CHANNELS = [
 ];
 
 const check = (id) => `tasks: [{ id: "${id}", type: "checkmark" }]`;
+
+/** The quest is done with the first one. The second can still be finished after it. */
+const withExtra = (id, extra) => `tasks: [{ id: "${id}", type: "checkmark" }, { id: "${extra}", optional_task: true, type: "checkmark" }]`;
 
 const files = {
   'data.snbt': `{
@@ -90,6 +97,20 @@ const files = {
 			x: 0.0d
 			y: 4.0d
 		}
+		{
+			dependencies: ["${STONE}"]
+			id: "${ROOF}"
+			${withExtra(ROOF_TASK, ROOF_EXTRA)}
+			x: 2.5d
+			y: 4.0d
+		}
+		{
+			dependencies: ["${STONE}"]
+			id: "${WALL}"
+			${withExtra('1E0000000000000A', '1E0000000000000B')}
+			x: 5.0d
+			y: 4.0d
+		}
 	]
 }`,
   'chapters/waypost_workshop.snbt': `{
@@ -133,6 +154,8 @@ const files = {
 	quest.${BURIED}.title: "Buried secret"
 	quest.${LAST}.title: "The last one"
 	quest.${NEVER}.title: "Invisible secret"
+	quest.${ROOF}.title: "Build a roof"
+	quest.${WALL}.title: "Build a wall"
 	quest.${COVERED}.title: "Covered"
 	quest.${COVERED}.quest_desc: ["The covered secret"]
 	quest.${LOFT}.title: "Loft secret"
