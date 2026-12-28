@@ -83,6 +83,18 @@ struct ComposeBar: View {
 
     private var offline: Bool { model.link == .offline }
 
+    private func currentProblem(secondsLeft: Int) -> ComposeProblem? {
+        ComposeProblem(
+            message: message, offline: offline, secondsLeft: secondsLeft,
+            rejection: model.outbox.rejection(for: key), limit: TimelineModel.limit)
+    }
+
+    /// Whether to say that a reply from a notification waits in the field. The red row of a
+    /// problem says more, and offline the field says so itself.
+    private func showsUnsent(secondsLeft: Int) -> Bool {
+        !offline && model.outbox.isUnsent(key) && currentProblem(secondsLeft: secondsLeft) == nil
+    }
+
     private var draft: Binding<String> {
         Binding(
             get: { model.outbox.draft(for: key) },
@@ -135,7 +147,10 @@ struct ComposeBar: View {
         .foregroundStyle(offline ? palette.muted : palette.ink)
         .background((isPrivate && !offline ? palette.surface : palette.chrome).color, in: Capsule())
         .overlay {
-            if isPrivate && !offline {
+            if showsUnsent(secondsLeft: model.outbox.secondsLeft) {
+                Capsule().strokeBorder(palette.danger.color, lineWidth: Metrics.dashedLine)
+                    .allowsHitTesting(false)
+            } else if isPrivate && !offline {
                 Capsule().strokeBorder(
                     palette.accentText.color,
                     style: StrokeStyle(lineWidth: Metrics.dashedLine, dash: [6, 4])
@@ -174,16 +189,28 @@ struct ComposeBar: View {
 
     @ViewBuilder private var problem: some View {
         Countdown(outbox: model.outbox) { secondsLeft in
-            let problem = ComposeProblem(
-                message: message, offline: offline, secondsLeft: secondsLeft,
-                rejection: model.outbox.rejection(for: key), limit: TimelineModel.limit)
-            if let problem {
+            if let problem = currentProblem(secondsLeft: secondsLeft) {
                 ErrorNotice(text(of: problem))
                     .padding(.horizontal, Metrics.edge)
                     .padding(.top, Metrics.small)
                     .padding(.bottom, Metrics.tight)
+            } else if showsUnsent(secondsLeft: secondsLeft) {
+                unsentRow
             }
         }
+    }
+
+    private var unsentRow: some View {
+        HStack(spacing: Metrics.small) {
+            IconView(.alert, size: 20, weight: 2.4)
+            Text("Not sent yet")
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+        }
+        .foregroundStyle(palette.danger)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, Metrics.small)
+        .accessibilityElement(children: .combine)
     }
 
     private func text(of problem: ComposeProblem) -> Text {

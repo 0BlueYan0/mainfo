@@ -12,6 +12,7 @@ struct ActivityView: View {
     let newMessage: () -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var follow = BottomFollow()
     @State private var moving = false
@@ -41,6 +42,11 @@ struct ActivityView: View {
                 try? await Task.sleep(for: .milliseconds(400))
                 composing = true
             }
+        }
+        // Not while a chat covers the feed, nor in the background.
+        .onChange(of: scenePhase == .active && model.screen == .feed, initial: true) { _, seen in
+            guard seen else { return }
+            Task { await DeliveredNotices.current?.sawFeed(of: model.server.id) }
         }
     }
 

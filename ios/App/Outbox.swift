@@ -55,6 +55,10 @@ final class Outbox {
     private(set) var restartedAt: Int64 = 0
     private var drafts: [DraftKey: String] = [:]
     private var rejections: [DraftKey: Rejection] = [:]
+    /// The fields whose text is a reply from a notification that did not get through.
+    private var unsent: Set<DraftKey> = []
+    /// The missed replies whose text was put into a field.
+    @ObservationIgnored var restored: Set<UUID> = []
     let now: () -> Date
 
     init(now: @escaping () -> Date = { Date() }) {
@@ -76,6 +80,21 @@ final class Outbox {
         guard text != draft(for: key) else { return }
         drafts[key] = text
         rejections[key] = nil
+        // Editing keeps the mark: the text is still not sent.
+        if text.isEmpty { unsent.remove(key) }
+    }
+
+    func isUnsent(_ key: DraftKey) -> Bool { unsent.contains(key) }
+
+    /// Neither what was missed nor what has been typed since may be lost.
+    func keep(unsent text: String, for key: DraftKey) {
+        let typed = draft(for: key)
+        if typed.isEmpty {
+            setDraft(text, for: key)
+        } else if typed != text {
+            setDraft("\(typed) \(text)", for: key)
+        }
+        unsent.insert(key)
     }
 
     func rejection(for key: DraftKey) -> Rejection? { rejections[key] }

@@ -62,6 +62,7 @@ struct ChatView: View {
     let edit: (DraftKey) -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var composing: Bool
 
     private var me: Player { model.server.player }
@@ -116,6 +117,12 @@ struct ChatView: View {
         }
         .background(palette.ground.color.ignoresSafeArea())
         .swipesBack(back)
+        // Opened, or come back to. In the background nothing is seen.
+        .onChange(of: scenePhase == .active && model.screen == .chat(peer.uuid), initial: true) {
+            _, seen in
+            guard seen else { return }
+            Task { await DeliveredNotices.current?.sawChat(with: peer.uuid, of: model.server.id) }
+        }
     }
 
     private func header(_ player: Player) -> some View {
