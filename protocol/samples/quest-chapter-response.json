@@ -1,8 +1,8 @@
 {
-  "id": "100C477F4E63F20A",
+  "id": "2B00000000000002",
   "quests": [
     {
-      "id": "7BD3C3E7B2C5A001",
+      "id": "2C00000000000002",
       "tasks": [
         {
           "type": "check",
@@ -20,20 +20,20 @@
         {
           "runs": [
             {
-              "t": "歡迎！",
+              "t": "上工了！",
               "c": "gold",
               "b": true
             },
             {
-              "t": "這一章的東西都靠"
+              "t": "這一章的船都靠"
             },
             {
-              "t": "旋轉動力",
+              "t": "風",
               "c": "light_purple",
               "i": true
             },
             {
-              "t": "運作。"
+              "t": "前進。"
             }
           ]
         },
@@ -50,11 +50,11 @@
       ]
     },
     {
-      "id": "7BD3C3E7B2C5A002",
+      "id": "2C00000000000003",
       "tasks": [
         {
           "type": "item",
-          "title": "安山合金",
+          "title": "防水木板",
           "icon": "fa809e700352670b7891701a266e9d20",
           "max": 16
         }
@@ -62,18 +62,18 @@
       "rewards": [
         {
           "type": "random",
-          "title": "Common Loot"
+          "title": "Harbor crate"
         }
       ]
     },
     {
-      "id": "2BB3DB19D5EFC7E2",
+      "id": "2C00000000000004",
       "optional": true,
       "repeat": true,
       "tasks": [
         {
           "type": "item",
-          "title": "離合器",
+          "title": "船舵",
           "icon": "c278be9e224723ac90087b41a7b39f53",
           "max": 1
         }
@@ -81,35 +81,35 @@
       "rewards": [
         {
           "type": "item",
-          "title": "拉桿",
+          "title": "麻繩",
           "count": 1
         },
         {
           "type": "item",
-          "title": "紅石粉",
-          "count": 12
+          "title": "鐵釘",
+          "count": 8
         }
       ],
       "text": [
         {
           "runs": [
             {
-              "t": "離合器",
+              "t": "船舵",
               "c": "light_purple"
             },
             {
-              "t": "可以連接到我們的動力系統中。"
+              "t": "裝在船尾，轉動它就能改變方向。"
             }
           ]
         }
       ]
     },
     {
-      "id": "54EC1C7FC1DA9107",
+      "id": "2C00000000000005",
       "tasks": [
         {
           "type": "item",
-          "title": "可調式鎖鏈傳動器",
+          "title": "可收放的雙層船帆",
           "max": 2
         },
         {
@@ -147,7 +147,7 @@
       ]
     },
     {
-      "id": "7BD3C3E7B2C5A005",
+      "id": "2C00000000000006",
       "hidden": "text",
       "tasks": [
         {
@@ -157,7 +157,7 @@
       ]
     },
     {
-      "id": "7BD3C3E7B2C5A006",
+      "id": "2C00000000000007",
       "hidden": "all"
     }
   ]

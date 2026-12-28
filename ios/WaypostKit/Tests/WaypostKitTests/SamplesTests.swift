@@ -46,26 +46,26 @@ struct SamplesTests {
             case "quests-response.json":
                 let book = try #require(
                     await answering(name).quests(language: "zh-Hant", etag: nil)).value
-                #expect(book.groups.map(\.title) == ["科技", nil])
-                #expect(book.chapters.map(\.title) == ["歡迎", "動力機械", nil])
-                #expect(book.chapters.map(\.group) == [nil, "2B51AC12041E3F89", "02FE661031A105D8"])
+                #expect(book.groups.map(\.title) == ["港口", nil])
+                #expect(book.chapters.map(\.title) == ["出發之前", "造船廠", nil])
+                #expect(book.chapters.map(\.group) == [nil, "2A00000000000001", "2A00000000000002"])
                 #expect(book.chapters[1].quests.map(\.shape) == [.gear, .gear, .gear, .hexagon, .none, .rsquare])
                 #expect(book.chapters[1].quests.map(\.lines.count) == [0, 1, 1, 0, 1, 1])
                 #expect(book.chapters[1].quests[4].title == nil)
                 #expect(book.chapters[1].quests[4].needs.count == 2)
                 #expect(book.chapters[1].quests.map(\.enough) == [nil, nil, nil, nil, 1, nil])
-                #expect(book.chapters[2].links.map(\.quest) == ["2BB3DB19D5EFC7E2"])
+                #expect(book.chapters[2].links.map(\.quest) == ["2C00000000000004"])
             case "quest-chapter-response.json":
                 let quests = try #require(
                     await answering(name).questChapter(
-                        "100C477F4E63F20A", language: "zh-Hant", etag: nil)).value.quests
+                        "2B00000000000002", language: "zh-Hant", etag: nil)).value.quests
                 #expect(quests[0].text.count == 3)
                 #expect(quests[0].text[1] == .divider)
                 guard case .runs(let runs) = quests[0].text[0] else { throw APIError.badRequest }
                 #expect(runs.map(\.color) == [.gold, nil, .lightPurple, nil])
                 #expect(runs.map(\.isBold) == [true, false, false, false])
                 #expect(quests[2].repeats && quests[2].isOptional)
-                #expect(quests[2].rewards.map(\.count) == [1, 12])
+                #expect(quests[2].rewards.map(\.count) == [1, 8])
                 #expect(quests[3].tasks.map(\.type) == [.item, .kill, .go, .goal, .other])
                 #expect(quests[3].rewards.map(\.type) == [.levels, .choice, .other])
                 #expect(quests.map(\.hidden) == [nil, nil, nil, nil, .text, .all])
