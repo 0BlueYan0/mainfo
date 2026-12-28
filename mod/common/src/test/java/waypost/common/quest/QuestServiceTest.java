@@ -1,6 +1,7 @@
 package waypost.common.quest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -98,6 +99,28 @@ class QuestServiceTest {
                 assertTrue(System.nanoTime() < end, book);
                 Thread.sleep(50);
             }
+        }
+    }
+
+    @Test
+    void aTitleIsTheSameOutsideTheBook() throws Exception {
+        QuestBook.Name stick = new QuestBook.Name("Stick", "item.minecraft.stick");
+        try (FakeMojang mojang = new FakeMojang(new byte[100]);
+                QuestService service = new QuestService(
+                        STICK, files(), dir, mojang::open, Clock.systemUTC(), PATIENCE)) {
+            assertEquals("Stick", service.title(stick, "zh-Hant"), "before the names are read");
+            service.start();
+            long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            while (!"\u6728\u68d2".equals(service.title(stick, "zh-Hant"))) {
+                assertTrue(System.nanoTime() < end, service.title(stick, "zh-Hant"));
+                Thread.sleep(50);
+            }
+            assertEquals("Stick", service.title(stick, "en"));
+            assertEquals("Red & Blue Souls", service.title(
+                    new QuestBook.Name("&bRed & Blue &#27AEB9Souls", null), "en"));
+            assertNull(service.title(new QuestBook.Name("&a&l", null), "en"));
+            assertNull(service.title(QuestBook.Name.NONE, "zh-Hant"));
+            assertNull(service.title(null, "en"));
         }
     }
 

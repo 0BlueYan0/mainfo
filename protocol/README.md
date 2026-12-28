@@ -53,6 +53,7 @@ The QR code contains `waypost://pair?u=<public address>&c=<code>`, with the addr
 | `player` | Who it is about, `{uuid, name}` |
 | `to` | Receiver of a `msg` |
 | `text` | What to show. Game text is in English |
+| `textZh` | `text` in Traditional Chinese, if the server has it. For apps in that language |
 | `key`, `args` | Minecraft translation key of `text` and its arguments, for apps that translate it |
 | `source` | `game` or `app` |
 
@@ -61,7 +62,7 @@ The QR code contains `waypost://pair?u=<public address>&c=<code>`, with the addr
 | `join`, `leave` | `player` |
 | `death` | `player`, `text`, `key`, `args` |
 | `advancement` | `player`, `text` (the title), and if the title is translatable `key` and `args` |
-| `quest` | `player`, `text` (the title). Without `player` if the server cannot tell who finished it. A quest that the game can hide from somebody is not told |
+| `quest` | `player`, `text` (the title), `textZh`. Without `player` if the server cannot tell who finished it. A quest that the game can hide from somebody is not told |
 | `chat` | `player`, `text`, `source` |
 | `msg` | `player`, `to`, `text`, `source` |
 | `server_start`, `server_stop` | |

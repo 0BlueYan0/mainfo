@@ -77,7 +77,7 @@ struct DemoServer: HTTPTransport {
                     "args": ["Sam", "Creeper"],
                 ]),
             event(4, 8, "chat", sam, ["text": zh ? "等我撿東西" : "Wait, picking up my stuff"]),
-            event(5, 3, "quest", alex, ["text": zh ? "第一台機器" : "First machine"]),
+            event(5, 3, "quest", alex, ["text": "First machine", "textZh": "第一台機器"]),
             event(
                 6, 1, "msg", sam,
                 ["text": zh ? "你要上線嗎" : "Coming online?", "to": Self.fields(Self.me)]),

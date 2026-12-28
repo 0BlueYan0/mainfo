@@ -99,6 +99,7 @@ const files = {
 		}
 		{
 			dependencies: ["${STONE}"]
+			hide_text_until_complete: true
 			id: "${ROOF}"
 			${withExtra(ROOF_TASK, ROOF_EXTRA)}
 			x: 2.5d
@@ -155,7 +156,8 @@ const files = {
 	quest.${LAST}.title: "The last one"
 	quest.${NEVER}.title: "Invisible secret"
 	quest.${ROOF}.title: "Build a roof"
-	quest.${WALL}.title: "Build a wall"
+	quest.${ROOF}.quest_desc: ["It keeps the rain out."]
+	quest.${WALL}.title: "&bBuild a &#27AEB9wall of stone"
 	quest.${COVERED}.title: "Covered"
 	quest.${COVERED}.quest_desc: ["The covered secret"]
 	quest.${LOFT}.title: "Loft secret"

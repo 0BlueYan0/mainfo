@@ -14,13 +14,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import waypost.common.Event;
-import waypost.common.EventType;
 import waypost.common.PlayerRef;
 import waypost.common.quest.QuestBook;
 import waypost.common.quest.QuestSource;
@@ -62,6 +62,7 @@ final class FtbQuests implements QuestSource, AutoCloseable {
     private boolean complained;
     private int ticks;
     private Consumer<Event> timeline = event -> {};
+    private BiFunction<QuestBook.Name, String, String> titles = (name, language) -> null;
 
     private FtbQuests(MinecraftServer server) {
         reader = new FtbQuestReader(server);
@@ -150,8 +151,13 @@ final class FtbQuests implements QuestSource, AutoCloseable {
         return read.result.get();
     }
 
-    /** Where finished quests are told. */
-    void tell(Consumer<Event> events) {
+    /**
+     * Where finished quests are told.
+     *
+     * @param titles makes the title in a language, as the book has it, or null
+     */
+    void tell(Consumer<Event> events, BiFunction<QuestBook.Name, String, String> titles) {
+        this.titles = titles;
         timeline = events;
     }
 
@@ -282,8 +288,10 @@ final class FtbQuests implements QuestSource, AutoCloseable {
         if (FtbQuestReader.hideable(quest)) {
             return;
         }
-        String title = title(quest);
-        if (title.isEmpty() || !limit.allow(team.getTeamId(), System.currentTimeMillis())) {
+        String english = titles.apply(reader.questTitle(quest, "en"), "en");
+        String chinese = titles.apply(reader.questTitle(quest, "zh-Hant"), "zh-Hant");
+        long now = System.currentTimeMillis();
+        if (english == null && chinese == null || !limit.allow(team.getTeamId(), now)) {
             return;
         }
         told.put(key, when);
@@ -294,13 +302,7 @@ final class FtbQuests implements QuestSource, AutoCloseable {
                 .filter(player -> !(player instanceof FakePlayer))
                 .map(GameText::ref)
                 .toList();
-        timeline.accept(new Event(0, System.currentTimeMillis(), EventType.QUEST,
-                QuestEvents.who(handedIn, online), null, title, null, null, null));
-    }
-
-    /** In English, like all text of the game on the timeline. */
-    private String title(Quest quest) {
-        var name = reader.englishTitle(quest);
-        return name == null || name.text() == null ? "" : QuestEvents.plain(name.text());
+        timeline.accept(QuestEvents.finished(
+                QuestEvents.who(handedIn, online), english, chinese, now));
     }
 }

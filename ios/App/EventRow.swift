@@ -3,12 +3,15 @@ import WaypostKit
 
 /// The words of an event that come from the game.
 enum EventWords {
-    private static var chinese: Bool {
+    static var chinese: Bool {
         Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
     }
 
-    /// Death messages and advancement names are translated, everything else is as sent.
-    static func body(of event: ServerEvent, players: Set<String>) -> String {
+    /// Death messages and advancement names are translated, and quests are called as on their page.
+    /// Everything else is as sent.
+    static func body(
+        of event: ServerEvent, players: Set<String>, chinese: Bool = Self.chinese
+    ) -> String {
         let body = event.text ?? ""
         guard chinese else { return body }
         switch event.type {
@@ -16,6 +19,8 @@ enum EventWords {
             return GameText.death(key: event.key, args: event.args, text: body, players: players)
         case .advancement:
             return GameText.advancement(key: event.key, text: body)
+        case .quest:
+            return event.textZh ?? body
         default:
             return body
         }

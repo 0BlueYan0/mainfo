@@ -96,8 +96,9 @@ final class PushRules {
             case ADVANCEMENT -> settings.advancement() ? about(who, chinese
                     ? "達成成就：" + text.advancement(event.key(), event.text())
                     : "earned " + event.text(), event.type()) : null;
-            case QUEST -> settings.quest() ? about(who,
-                    (chinese ? "完成任務：" : "finished ") + event.text(), event.type()) : null;
+            case QUEST -> settings.quest() ? about(who, chinese
+                    ? "完成任務：" + (event.textZh() != null ? event.textZh() : event.text())
+                    : "finished " + event.text(), event.type()) : null;
             default -> null;
         };
     }

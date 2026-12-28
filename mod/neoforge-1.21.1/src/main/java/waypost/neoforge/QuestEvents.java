@@ -14,7 +14,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
+import waypost.common.Event;
+import waypost.common.EventType;
 import waypost.common.PlayerRef;
 import waypost.common.quest.QuestBook.RewardType;
 import waypost.common.quest.QuestBook.TaskType;
@@ -24,7 +25,6 @@ import waypost.common.quest.QuestBook.TaskType;
  * Nothing here needs FTB Quests or Minecraft, so that it can be tested without them.
  */
 final class QuestEvents {
-    private static final Pattern CODES = Pattern.compile("[&§][0-9a-fk-orA-FK-OR]");
     private static final Set<String> SHAPES = Set.of("circle", "square", "rsquare", "diamond",
             "pentagon", "hexagon", "octagon", "gear", "heart", "none");
 
@@ -89,9 +89,15 @@ final class QuestEvents {
         return false;
     }
 
-    /** Without the color codes of the game. */
-    static String plain(String text) {
-        return CODES.matcher(text).replaceAll("").trim();
+    /**
+     * A finished quest for the timeline, or null if it has no name. The Chinese one is only added
+     * if it is another: a quest without a translation has the English one in both languages.
+     */
+    static Event finished(PlayerRef who, String english, String chinese, long now) {
+        // A pack can have its texts in Chinese only.
+        String text = english != null ? english : chinese;
+        return text == null ? null : new Event(0, now, EventType.QUEST, who, null, text, null, null,
+                null, text.equals(chinese) ? null : chinese);
     }
 
     static TaskType taskType(String id) {

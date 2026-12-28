@@ -469,6 +469,8 @@ final class DemoTests: XCTestCase {
         // The feed of the demo says that this one was finished.
         let machine = try XCTUnwrap(rows[0].chapter.quests.first { $0.title == "第一台機器" })
         XCTAssertEqual(quests.mark(of: machine.id), .done(unclaimed: false))
+        let told = store.model?.events.first { $0.type == .quest }
+        XCTAssertEqual(told?.textZh, machine.title)
         store.leaveDemo()
     }
 

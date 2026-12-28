@@ -20,6 +20,8 @@ public struct ServerEvent: Codable, Hashable, Identifiable, Sendable {
     public let player: Player?
     public let to: Player?
     public let text: String?
+    /// `text` in Traditional Chinese, if the server has it.
+    public let textZh: String?
     public let key: String?
     public let args: [String]?
     /// A string, so that a new source does not make the whole event unreadable.

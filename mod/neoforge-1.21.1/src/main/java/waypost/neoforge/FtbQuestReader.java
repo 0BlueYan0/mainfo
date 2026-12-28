@@ -132,7 +132,7 @@ final class FtbQuestReader {
 
     Read<QuestBook> book(String language) {
         ServerQuestFile file = file();
-        String locale = "zh-Hant".equals(language) ? "zh_tw" : "en_us";
+        String locale = locale(language);
         List<QuestBook.Group> groups = new ArrayList<>();
         List<Supplier<QuestBook.Chapter>> chapters = new ArrayList<>();
         int[] layout = {1, 1};
@@ -202,8 +202,13 @@ final class FtbQuestReader {
         return title != null || tasks.isEmpty() ? title : taskName(tasks.get(0), locale);
     }
 
-    Name englishTitle(Quest quest) {
-        return name(quest, "en_us");
+    /** @param language {@code zh-Hant} or {@code en} */
+    Name questTitle(Quest quest, String language) {
+        return name(quest, locale(language));
+    }
+
+    private static String locale(String language) {
+        return "zh-Hant".equals(language) ? "zh_tw" : "en_us";
     }
 
     private QuestBook.Quest quest(Quest quest, String locale) {

@@ -76,7 +76,7 @@ public final class WaypostMod {
                 new MsgRouter(core::findPaired, core::recordMsg), discordThread,
                 quests == null ? null : quests::close, quests == null ? () -> {} : quests::tick);
         if (quests != null) {
-            quests.tell(core::record);
+            quests.tell(core::record, core.quests()::title);
         }
         core.record(GameText.event(EventType.SERVER_START, null, null, null));
         Safe.LOG.info("Waypost listens on {}:{}", config.bind(), core.port());

@@ -160,7 +160,7 @@ public final class EventStore implements Closeable {
         }
         Event event = new Event(seq, withoutSeq.time(), withoutSeq.type(), withoutSeq.player(),
                 withoutSeq.to(), withoutSeq.text(), withoutSeq.key(), withoutSeq.args(),
-                withoutSeq.source());
+                withoutSeq.source(), withoutSeq.textZh());
         String name = (event.type() == EventType.MSG ? "private-" : "events-")
                 + LocalDate.ofInstant(Instant.ofEpochMilli(event.time()), ZoneOffset.UTC) + ".jsonl";
         try {

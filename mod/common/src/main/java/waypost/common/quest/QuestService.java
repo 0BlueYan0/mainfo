@@ -285,6 +285,16 @@ public final class QuestService implements Closeable {
         return new Unavailable(false);
     }
 
+    /**
+     * A name as the answers in this language have it, or null if it has none. Does not wait, so
+     * right after the start the names of items can still be in English.
+     */
+    public String title(QuestBook.Name name, String language) {
+        Map<String, String> known = names;
+        return name == null ? null : QuestViews.title(
+                name, language.equals("zh-Hant") && known != null ? known : Map.of());
+    }
+
     /** The pictures of these names as Base64. Unknown names are left out. */
     public Reply pictures(List<String> codes) {
         JsonObject icons = new JsonObject();

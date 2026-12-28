@@ -1,3 +1,4 @@
+import WaypostKit
 import XCTest
 
 @testable import Waypost
@@ -24,6 +25,18 @@ final class GameTextTests: XCTestCase {
         XCTAssertEqual(
             death("death.attack.player.item", ["Sam", "Alex", "100%@ %2$s"]),
             "Sam 被 Alex 用 100%@ %2$s 殺死了")
+    }
+
+    func testAQuestIsCalledAsInTheLanguageOfTheApp() throws {
+        func quest(_ more: String) throws -> ServerEvent {
+            try JSONDecoder().decode(
+                ServerEvent.self,
+                from: Data(#"{"seq":1,"time":1,"type":"quest","text":"First machine"\#(more)}"#.utf8))
+        }
+        let both = try quest(#","textZh":"第一台機器""#)
+        XCTAssertEqual(EventWords.body(of: both, players: [], chinese: true), "第一台機器")
+        XCTAssertEqual(EventWords.body(of: both, players: [], chinese: false), "First machine")
+        XCTAssertEqual(EventWords.body(of: try quest(""), players: [], chinese: true), "First machine")
     }
 
     func testTooFewArgumentsOrAnUnknownKeyShowTheServerText() {

@@ -221,6 +221,11 @@ public final class WaypostCore implements Closeable {
         }
     }
 
+    /** The quests, or null if the server has none. */
+    public QuestService quests() {
+        return quests;
+    }
+
     /** Safe on the game thread: does not wait for the disk or throw. */
     public Optional<PlayerRef> findPaired(String name) {
         return devices.findPaired(name);

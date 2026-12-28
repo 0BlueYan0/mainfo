@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.Test;
+import waypost.common.Event;
 import waypost.common.PlayerRef;
 import waypost.common.quest.QuestBook.RewardType;
 import waypost.common.quest.QuestBook.TaskType;
@@ -72,9 +73,17 @@ class QuestEventsTest {
     }
 
     @Test
-    void colorCodesAreTakenOut() {
-        assertEquals("Iron Age & more", QuestEvents.plain("&6Iron §lAge&r & more"));
-        assertEquals("", QuestEvents.plain("&a&l"));
+    void aFinishedQuestHasTheChineseNameOnlyIfThereIsOne() {
+        Event both = QuestEvents.finished(null, "Gather stone", "收集石頭", 5);
+        assertEquals("Gather stone", both.text());
+        assertEquals("收集石頭", both.textZh());
+        assertEquals(5, both.time());
+        assertNull(QuestEvents.finished(null, "Look around", "Look around", 5).textZh());
+        assertNull(QuestEvents.finished(null, "Look around", null, 5).textZh());
+        Event chinese = QuestEvents.finished(null, null, "收集石頭", 5);
+        assertEquals("收集石頭", chinese.text());
+        assertNull(chinese.textZh());
+        assertNull(QuestEvents.finished(null, null, null, 5));
     }
 
     @Test

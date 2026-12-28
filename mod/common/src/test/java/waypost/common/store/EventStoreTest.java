@@ -80,6 +80,10 @@ class EventStoreTest {
             assertEquals(1, stored.seq());
             assertEquals(2, store.append(chat("hi")).seq());
             assertEquals(stored, store.after(0, null, 1).get(0));
+            Event quest = store.append(new Event(0, NOW.toEpochMilli(), EventType.QUEST, ALEX,
+                    null, "First machine", null, null, null, "第一台機器"));
+            assertEquals("第一台機器", quest.textZh());
+            assertEquals(quest, store.after(2, null, 1).get(0));
         }
     }
 

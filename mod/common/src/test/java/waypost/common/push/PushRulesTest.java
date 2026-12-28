@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -118,6 +119,20 @@ class PushRulesTest {
                 rules.apply(advancement).get(0).notification().body());
         assertEquals("finished First Machine", rules.apply(
                 event(EventType.QUEST, ALEX, null, "First Machine")).get(0).notification().body());
+    }
+
+    @Test
+    void aQuestIsCalledAsInTheLanguageOfThePhone() {
+        Event quest = new Event(1, 1, EventType.QUEST, ALEX, null, "First Machine", null, null,
+                null, "第一台機器");
+        Map<String, String> bodies = Map.of(
+                "zh-Hant", "完成任務：第一台機器", "en", "finished First Machine");
+        bodies.forEach((language, body) -> {
+            phones.settings(alex, new PushStore.Settings(alex, SAM.uuid(),
+                    "https://bark.example/key001", language, false, false, false, false, false,
+                    true, List.of(), false));
+            assertEquals(body, rules().apply(quest).get(0).notification().body());
+        });
     }
 
     private String deathOf(PlayerRef who, String language, String key, List<String> args,

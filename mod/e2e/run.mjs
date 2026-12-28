@@ -817,6 +817,8 @@ async function quests() {
     check(`${name} is told nothing that is secret`, all.includes(Q.LAST) && !/secret|秘密/i.test(all) && !hidden.some((id) => all.includes(id)), all);
   }
   check('a quest leaves out the secret one it needs', quest(book, Q.LAST)?.needs.join() === Q.LOOK, quest(book, Q.LAST));
+  const roofText = detail.quests.find((q) => q.id === Q.ROOF);
+  check('a quest whose text shows once it is done says so', roofText?.hidden === 'text' && roofText.tasks.length === 2 && !roofText.text, roofText);
   const covered = (await ask(b, `/chapter/${Q.WORKSHOP}`)).body.quests[0];
   check('a covered quest says so', covered.id === Q.COVERED && covered.hidden === 'all' && !covered.text, covered);
   for (const id of [Q.ATTIC, '1B000000000000FF']) {
@@ -855,18 +857,20 @@ async function quests() {
   const opened = (await ask(a, '')).body;
   check('the buried quest is there now', quest(opened, Q.BURIED)?.title === 'Buried secret'
     && quest(opened, Q.LAST)?.needs.join() === `${Q.LOOK},${Q.BURIED}`, opened);
+  const uncoveredStart = (await ask(a, `/chapter/${Q.START}`)).body;
   const uncovered = (await ask(a, `/chapter/${Q.WORKSHOP}`)).body.quests[0];
   check('the covered quest is readable now', !uncovered.hidden && uncovered.text[0].runs[0].t === 'The covered secret'
     && uncovered.optional === true && uncovered.repeat === true, uncovered);
 
   const events = matching(await history(b), 'quest');
   check('the finished quest is on the timeline once, with who did it', events.length === 1
-    && events[0].text === 'Gather stone' && events[0].player?.name === 'BotA', events);
+    && events[0].text === 'Gather stone' && events[0].textZh === '收集石頭' && events[0].player?.name === 'BotA', events);
   // With two of the team online the server cannot tell who it was.
   await console_(`ftbquests change_progress BotA complete ${Q.LOOK}`);
   const both = await stateWhen(a, (s) => s.done.length === 2);
   const more = matching(await history(b), 'quest').filter((e) => e.text === 'Look around');
   check('a quest finished by a command is there once, without a name', both.done.includes(Q.LOOK) && more.length === 1 && !more[0].player, [both, more]);
+  check('a quest without a Chinese title has only the English one', more[0] && !('textZh' in more[0]), more);
 
   // ---- what the game can keep from others is not announced ----
   await console_(`ftbquests change_progress BotB complete ${Q.NEVER}`);
@@ -884,7 +888,12 @@ async function quests() {
   await console_(`ftbquests change_progress BotA complete ${Q.WALL}`);
   const built = await stateWhen(a, (s) => s.done.length === 4);
   const timeline = matching(await history(b), 'quest');
-  for (const [id, title, how] of [[Q.ROOF, 'Build a roof', 'whose extra task is finished right after it'], [Q.WALL, 'Build a wall', 'with an extra task, finished by a command,']]) {
+  // Doing what comes before it was not enough.
+  const openRoof = uncoveredStart.quests.find((q) => q.id === Q.ROOF);
+  check('its text is still hidden when it can be started', inState(done, Q.ROOF) === 'open' && openRoof?.hidden === 'text' && !openRoof.text, openRoof);
+  const doneRoof = (await ask(a, `/chapter/${Q.START}`)).body.quests.find((q) => q.id === Q.ROOF);
+  check('its text is there when it is done', !doneRoof?.hidden && doneRoof?.text[0].runs[0].t === 'It keeps the rain out.', doneRoof);
+  for (const [id, title, how] of [[Q.ROOF, 'Build a roof', 'whose extra task is finished right after it'], [Q.WALL, 'Build a wall of stone', 'with an extra task, finished by a command,']]) {
     const seen = timeline.filter((e) => e.text === title);
     check(`a quest ${how} is on the timeline once`, built.done.includes(id) && seen.length === 1, [built.done, seen]);
   }

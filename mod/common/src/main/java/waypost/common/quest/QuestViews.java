@@ -327,6 +327,10 @@ final class QuestViews {
 
     /** The translation if there is one, else the text of the game, without color codes. */
     private String title(QuestBook.Name name) {
+        return title(name, names);
+    }
+
+    static String title(QuestBook.Name name, Map<String, String> names) {
         String translated = name.key() == null ? null : names.get(name.key());
         String title = translated == null ? null : RichText.plain(translated);
         return title != null ? title : name.text() == null ? null : RichText.plain(name.text());

@@ -25,6 +25,7 @@ public final class Json {
         addPlayer(json, "player", event.player());
         addPlayer(json, "to", event.to());
         addString(json, "text", event.text());
+        addString(json, "textZh", event.textZh());
         addString(json, "key", event.key());
         if (event.args() != null) {
             JsonArray args = new JsonArray();
@@ -49,7 +50,8 @@ public final class Json {
                     readString(object, "text"),
                     readString(object, "key"),
                     readStrings(object, "args"),
-                    readString(object, "source"));
+                    readString(object, "source"),
+                    readString(object, "textZh"));
         } catch (JsonParseException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -313,7 +313,7 @@ private enum DesignSample {
                 shift + 3, 12, "death", sam,
                 #","text":"Sam was blown up by Creeper","key":"death.attack.explosion.player","args":["Sam","Creeper"]"#),
             event(shift + 4, 15, "chat", sam, #","text":"等我撿東西""#),
-            event(shift + 5, 20, "quest", alex, #","text":"第一台機器""#),
+            event(shift + 5, 20, "quest", alex, #","text":"First machine","textZh":"第一台機器""#),
             event(shift + 6, 22, "msg", sam, #","text":"你要上線嗎","to":\#(me)"#),
         ]
     }
