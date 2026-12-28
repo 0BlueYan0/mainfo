@@ -64,8 +64,18 @@ struct QuestNav: Equatable {
         sheet = nil
     }
 
-    /// Leaves what a new book no longer has.
-    mutating func keep(chapter hasChapter: (String) -> Bool, quest hasQuest: (String) -> Bool) {
+    /// Leaves what is no longer there, after the page or the book changed.
+    mutating func keep(
+        on page: QuestModel.Page, chapter hasChapter: (String) -> Bool, quest hasQuest: (String) -> Bool
+    ) {
+        switch page {
+        case .ready: break
+        case .none:
+            sheet = nil
+            return
+        // Nothing is known yet, or no longer.
+        case .loading, .offline: return
+        }
         if let chapter, !hasChapter(chapter) {
             self.chapter = nil
             selected = nil

@@ -95,18 +95,46 @@ final class QuestNavTests: XCTestCase {
         nav.selected = "A11"
         nav.read("A12")
         var same = nav
-        same.keep(chapter: { _ in true }, quest: { _ in true })
+        same.keep(on: .ready, chapter: { _ in true }, quest: { _ in true })
         XCTAssertEqual(same, nav)
         var noQuests = nav
-        noQuests.keep(chapter: { _ in true }, quest: { _ in false })
+        noQuests.keep(on: .ready, chapter: { _ in true }, quest: { _ in false })
         XCTAssertEqual(noQuests.chapter, "A1")
         XCTAssertNil(noQuests.selected)
         XCTAssertNil(noQuests.sheet)
         nav.sheet = .chapters
-        nav.keep(chapter: { _ in false }, quest: { _ in true })
+        nav.keep(on: .ready, chapter: { _ in false }, quest: { _ in true })
         XCTAssertNil(nav.chapter)
         XCTAssertNil(nav.selected)
         XCTAssertEqual(nav.sheet, .chapters, "the list of chapters is still true")
+    }
+
+    func testNothingIsLeftWhileTheBookIsNotKnown() {
+        var nav = opened
+        nav.show("A1")
+        nav.selected = "A11"
+        nav.read("A11")
+        let before = nav
+        for page in [QuestModel.Page.loading, .offline] {
+            nav.keep(on: page, chapter: { _ in false }, quest: { _ in false })
+            XCTAssertEqual(nav, before, "\(page)")
+        }
+    }
+
+    func testAServerWithoutQuestsClosesTheSheetAndKeepsThePlace() {
+        for sheet in [QuestNav.Sheet.chapters, .quest] {
+            var nav = opened
+            nav.show("A1")
+            nav.selected = "A11"
+            nav.read("A11")
+            nav.sheet = sheet
+            var expected = nav
+            expected.sheet = nil
+            nav.keep(on: .none, chapter: { _ in false }, quest: { _ in false })
+            XCTAssertEqual(nav, expected)
+            XCTAssertEqual(nav.chapter, "A1")
+            XCTAssertEqual(nav.selected, "A11")
+        }
     }
 
     // MARK: What the lists show

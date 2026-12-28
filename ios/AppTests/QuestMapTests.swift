@@ -179,8 +179,8 @@ final class QuestMapTests: XCTestCase {
     // MARK: Names
 
     func testANameIsOnTwoLinesAtMost() {
-        XCTAssertEqual(QuestText.wrap("黃銅漏斗", max: 8), ["黃銅漏斗"])
-        XCTAssertEqual(QuestText.wrap("可調式鎖鏈傳動器", max: 5), ["可調式鎖鏈", "傳動器"])
+        XCTAssertEqual(QuestText.wrap("木製漏斗", max: 8), ["木製漏斗"])
+        XCTAssertEqual(QuestText.wrap("自動收放型小風車", max: 5), ["自動收放型", "小風車"])
         XCTAssertEqual(QuestText.wrap("一二三四五六七八九十甲乙丙", max: 4), ["一二三四", "五六七…"])
     }
 

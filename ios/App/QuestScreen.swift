@@ -85,12 +85,7 @@ private struct QuestContent: View {
     }
 
     private func leaveWhatIsGone() {
-        switch model.page {
-        case .ready: nav.keep(chapter: { model.chapter($0) != nil }, quest: { model.quest($0) != nil })
-        case .none: nav.sheet = nil
-        // Nothing is known yet, or no longer.
-        case .loading, .offline: break
-        }
+        nav.keep(on: model.page, chapter: { model.chapter($0) != nil }, quest: { model.quest($0) != nil })
     }
 
     private func retry() {
