@@ -49,8 +49,10 @@ import mainfo.common.PlayerRef;
 import mainfo.common.auth.DeviceStore;
 import mainfo.common.auth.PairingService;
 import mainfo.common.auth.RateLimiter;
+import mainfo.common.push.ApnsClient;
 import mainfo.common.push.BarkClient;
 import mainfo.common.push.PushStore;
+import mainfo.common.push.PushTarget;
 import mainfo.common.push.Pusher;
 import mainfo.common.quest.QuestService;
 import mainfo.common.quest.Reply;
@@ -751,14 +753,24 @@ public final class MainfoServer {
         Optional<PushStore.Settings> settings = core.pusher().store().get(device.id());
         JsonObject response = new JsonObject();
         JsonArray methods = new JsonArray();
-        methods.add(PushStore.Settings.BARK);
+        methods.add(PushTarget.BARK);
         response.add("methods", methods);
+        Optional<ApnsClient> apns = core.pusher().apns();
+        apns.ifPresent(apple -> {
+            methods.add(PushTarget.APNS);
+            JsonObject app = new JsonObject();
+            app.addProperty("topic", apple.topic());
+            app.addProperty("environment", apple.environment());
+            response.add("apns", app);
+        });
         JsonArray kinds = new JsonArray();
         PushStore.Settings.KINDS.forEach(kinds::add);
         response.add("kinds", kinds);
-        response.addProperty("state",
-                settings.map(s -> s.failed() ? "failed" : "on").orElse("off"));
-        settings.ifPresent(s -> s.toJson().entrySet()
+        // A phone of Apple cannot be reached while the key is gone, which the file does not keep.
+        response.addProperty("state", settings.map(s -> s.failed()
+                || s.target() instanceof PushTarget.Apple && apns.isEmpty()
+                ? "failed" : "on").orElse("off"));
+        settings.ifPresent(s -> s.toResponse().entrySet()
                 .forEach(field -> response.add(field.getKey(), field.getValue())));
         sendJson(exchange, 200, response.toString());
     }
@@ -767,6 +779,7 @@ public final class MainfoServer {
         DeviceStore.Device device = authenticate(exchange);
         JsonObject body = body(exchange);
         String language = pushLanguage(body);
+        String method = pushMethod(body);
         boolean msg = flag(body, "msg");
         boolean mention = flag(body, "mention");
         boolean follow = flag(body, "follow");
@@ -777,11 +790,11 @@ public final class MainfoServer {
         List<PlayerRef> followed = followed(body, device.player());
         PushStore store = core.pusher().store();
         store.update(device.id(), stored -> {
-            String url = pushAddress(body, stored);
+            PushTarget target = pushTarget(method, body, stored);
             // Only a new address, which may be the same one, ends a failure.
-            boolean failed =
-                    !body.has("url") && stored.map(PushStore.Settings::failed).orElse(false);
-            return new PushStore.Settings(device.id(), device.player(), url, language, msg,
+            boolean failed = !body.has("url") && !body.has("token")
+                    && stored.map(PushStore.Settings::failed).orElse(false);
+            return new PushStore.Settings(device.id(), device.player(), target, language, msg,
                     mention, follow, death, advancement, quest, followed, failed);
         });
         // It may have been revoked while the settings were being saved.
@@ -795,11 +808,12 @@ public final class MainfoServer {
         DeviceStore.Device device = authenticate(exchange);
         JsonObject body = body(exchange);
         String language = pushLanguage(body);
-        String url = pushAddress(body, core.pusher().store().get(device.id()));
+        PushTarget target =
+                pushTarget(pushMethod(body), body, core.pusher().store().get(device.id()));
         if (!pushTests.tryAcquire(device.id())) {
             throw new Refusal(429, "rate_limited", pushTests.secondsUntilFree(device.id()));
         }
-        Pusher.TestResult result = core.pusher().test(url, language);
+        Pusher.TestResult result = core.pusher().test(target, language);
         if (result == Pusher.TestResult.BUSY) {
             throw new Refusal(429, "rate_limited");
         }
@@ -817,25 +831,47 @@ public final class MainfoServer {
         sendEmpty(exchange, 204);
     }
 
-    /** Also checks the method, the only one being Bark. */
     private static String pushLanguage(JsonObject body) throws Refusal {
         String language = string(body, "language");
-        if (!string(body, "method").equals(PushStore.Settings.BARK)
-                || !LANGUAGES.contains(language)) {
+        if (!LANGUAGES.contains(language)) {
             throw new Refusal(400, "bad_request");
         }
         return language;
     }
 
-    /** The one in the request, or else the stored one. */
-    private static String pushAddress(JsonObject body, Optional<PushStore.Settings> stored)
-            throws Refusal {
-        if (body.has("url")) {
-            return BarkClient.address(string(body, "url"))
-                    .orElseThrow(() -> new Refusal(400, "bad_url"));
+    /** A way of sending which this server has. */
+    private String pushMethod(JsonObject body) throws Refusal {
+        String method = string(body, "method");
+        if (method.equals(PushTarget.BARK)
+                || method.equals(PushTarget.APNS) && core.pusher().apns().isPresent()) {
+            return method;
         }
-        return stored.map(PushStore.Settings::url)
-                .orElseThrow(() -> new Refusal(400, "bad_request"));
+        throw new Refusal(400, "bad_request");
+    }
+
+    /** The one in the request, or else the stored one of the same way. */
+    private static PushTarget pushTarget(String method, JsonObject body,
+            Optional<PushStore.Settings> stored) throws Refusal {
+        Optional<PushTarget> kept = stored.map(PushStore.Settings::target)
+                .filter(target -> target.method().equals(method));
+        if (method.equals(PushTarget.BARK)) {
+            if (body.has("token") || body.has("key")) {
+                throw new Refusal(400, "bad_request");
+            }
+            if (body.has("url")) {
+                return new PushTarget.Bark(BarkClient.address(string(body, "url"))
+                        .orElseThrow(() -> new Refusal(400, "bad_url")));
+            }
+        } else {
+            if (body.has("url") || body.has("token") != body.has("key")) {
+                throw new Refusal(400, "bad_request");
+            }
+            if (body.has("token")) {
+                return PushTarget.Apple.of(string(body, "token"), string(body, "key"))
+                        .orElseThrow(() -> new Refusal(400, "bad_request"));
+            }
+        }
+        return kept.orElseThrow(() -> new Refusal(400, "bad_request"));
     }
 
     private static boolean flag(JsonObject body, String name) throws Refusal {

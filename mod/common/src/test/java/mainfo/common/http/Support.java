@@ -41,6 +41,7 @@ import mainfo.common.Json;
 import mainfo.common.MainfoConfig;
 import mainfo.common.MainfoCore;
 import mainfo.common.PlayerRef;
+import mainfo.common.push.ApnsClient;
 import mainfo.common.push.BarkClient;
 import mainfo.common.quest.GameFiles;
 import mainfo.common.quest.QuestSource;
@@ -199,12 +200,22 @@ final class Support {
             this(dir, PUBLIC_URL, "", null, bark);
         }
 
+        /** With a key for Apple, whose notifications go to a fake one. */
+        Fixture(Path dir, BarkClient bark, ApnsClient apple) throws IOException {
+            this(dir, PUBLIC_URL, "", null, bark, apple);
+        }
+
         private Fixture(Path dir, String publicUrl, String bluemapUrl, MainfoServer.Tuning tuning,
                 BarkClient bark) throws IOException {
+            this(dir, publicUrl, bluemapUrl, tuning, bark, null);
+        }
+
+        private Fixture(Path dir, String publicUrl, String bluemapUrl, MainfoServer.Tuning tuning,
+                BarkClient bark, ApnsClient apple) throws IOException {
             this.dir = dir;
             core = MainfoCore.start(dir,
                     new MainfoConfig(publicUrl, "127.0.0.1", 0, 30, bluemapUrl), game,
-                    tuning != null ? tuning : tuning(clock), bark);
+                    tuning != null ? tuning : tuning(clock), bark, apple);
             port = core.port();
         }
 

@@ -1,0 +1,24 @@
+{
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "payload": {
+    "aps": {
+      "alert": {
+        "title": "Mainfo",
+        "body": "有新的通知"
+      },
+      "sound": "default",
+      "mutable-content": 1
+    },
+    "k": "630dcd2966c43366",
+    "c": "oKGio6SlpqeoqaqrnToIVDWuIIVACPS0JVbiqhnYNXWwjWAt8GtepFOJF262D2XFjcTKp7skjiyx+mtM8P3P24VekZvW0OTiO4AaID1MGv6YR2RtBH1usW1OQUpSmgyG6ePqH5wDW+iToG+n6bZJk2Cf6ranujI0qLyIH0J9A569B7YJS/m7k9Jtk3SnIdNd/2Dwe1Ygm/kwcLO0u7iaD46zzqHMqIvHgvNSHKA1J9CFX20vsmkaRl23hYdDFsi6LkTdVevsVAN+unlmVwMu+QXj2tqXZCP7LBJQhjPYgthbVr2AjvM60jz/vlMOZ1cQ2l67CqGLJmYnOyZNaImgCehqFLYOnstfBBEEsGRauKXV+JCdV7AQr803WkC7Z/v0LY7zdQ=="
+  },
+  "content": {
+    "type": "msg",
+    "title": "Alex",
+    "body": "晚上一起打王嗎？🐉👨‍👩‍👧",
+    "server": "3f2b8c1e-9a4d-4e7f-b0c2-5d6e7f8a9b0c",
+    "player": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405",
+    "skin": "8f1c5b0e2a7d9c4e6b3a1f0d5e8c2b7a9d4f6e1c3b5a7d9e0f2c4b6a8d1e3f5a",
+    "seq": 42
+  }
+}

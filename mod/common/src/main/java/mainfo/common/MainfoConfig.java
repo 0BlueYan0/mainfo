@@ -18,12 +18,37 @@ import org.slf4j.LoggerFactory;
  *                      map off
  * @param downloadAssets whether the pictures and Chinese names of the game may be downloaded from
  *                      Mojang for the quests
+ * @param apns           the key of the owner for the notifications of the iPhone
  */
 public record MainfoConfig(
         String publicUrl, String bind, int port, int retentionDays, String bluemapUrl,
-        boolean downloadAssets) {
+        boolean downloadAssets, Apns apns) {
     private static final Logger LOG = LoggerFactory.getLogger("Mainfo");
     private static final MainfoConfig DEFAULTS = new MainfoConfig("", "127.0.0.1", 8765, 30, "http://127.0.0.1:8100");
+
+    /**
+     * As written in the settings. Whether it can be used is checked when the server starts.
+     *
+     * @param environment {@code production} or {@code sandbox}
+     */
+    public record Apns(
+            String keyFile, String keyId, String teamId, String topic, String environment) {
+        /** Nothing set, so only Bark. */
+        public static final Apns NONE =
+                new Apns("", "", "", "app.ccysoft.mainfo", "production");
+
+        @Override
+        public String toString() {
+            // Someone may have pasted the key itself into one of them.
+            return "Apns";
+        }
+    }
+
+    /** Without the key for Apple. */
+    public MainfoConfig(String publicUrl, String bind, int port, int retentionDays,
+            String bluemapUrl, boolean downloadAssets) {
+        this(publicUrl, bind, port, retentionDays, bluemapUrl, downloadAssets, Apns.NONE);
+    }
 
     /** Without downloading anything from Mojang. */
     public MainfoConfig(
@@ -53,6 +78,18 @@ public record MainfoConfig(
             # file of this version (about 30 MB) from Mojang into mainfo/assets/. A game file BlueMap
             # downloaded is used as it is. Leave off to download nothing.
             minecraft-assets=off
+
+            # Notifications of the iPhone, sent through Apple with a key of your Apple developer
+            # account. Without the key file and both ids there are only those of Bark.
+            # apns-key-file is the .p8 file, a path from the folder of the server or a full one.
+            # Write a path of Windows with / as in C:/keys/AuthKey.p8, since \\ is lost here.
+            # Never put the key into a folder or a pack which players get.
+            apns-key-file=
+            apns-key-id=
+            apns-team-id=
+            # Change these only for an app you have built yourself.
+            apns-topic=app.ccysoft.mainfo
+            apns-environment=production
             """;
 
     /**
@@ -93,7 +130,13 @@ public record MainfoConfig(
                 number(values, "port", 1, 65535, DEFAULTS.port, DEFAULTS.port),
                 number(values, "retention-days", 0, 36500, DEFAULTS.retentionDays, 0),
                 blueMapAddress(values.getProperty("bluemap-url", DEFAULTS.bluemapUrl).trim()),
-                download(values.getProperty("minecraft-assets", "off").trim()));
+                download(values.getProperty("minecraft-assets", "off").trim()),
+                new Apns(
+                        values.getProperty("apns-key-file", "").trim(),
+                        values.getProperty("apns-key-id", "").trim(),
+                        values.getProperty("apns-team-id", "").trim(),
+                        values.getProperty("apns-topic", Apns.NONE.topic).trim(),
+                        values.getProperty("apns-environment", Apns.NONE.environment).trim()));
     }
 
     private static boolean download(String value) {

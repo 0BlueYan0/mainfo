@@ -1,0 +1,19 @@
+{
+  "methods": [
+    "bark",
+    "apns"
+  ],
+  "apns": {
+    "topic": "app.ccysoft.mainfo",
+    "environment": "production"
+  },
+  "kinds": [
+    "msg",
+    "mention",
+    "follow",
+    "death",
+    "advancement",
+    "quest"
+  ],
+  "state": "off"
+}

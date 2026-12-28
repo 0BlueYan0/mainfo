@@ -44,6 +44,33 @@ class MainfoConfigTest {
     }
 
     @Test
+    void theSettingsForAppleAreRead() throws IOException {
+        assertEquals(MainfoConfig.Apns.NONE, load("port=9000").apns());
+        assertEquals(new MainfoConfig.Apns(
+                "C:/keys/AuthKey.p8", "ABCDE12345", "TEAM123456", "app.other", "sandbox"), load("""
+                apns-key-file = C:/keys/AuthKey.p8
+                apns-key-id = ABCDE12345
+                apns-team-id = TEAM123456
+                apns-topic = app.other
+                apns-environment = sandbox
+                """).apns());
+    }
+
+    /** The notes which the owner reads before filling them in. */
+    @Test
+    void theNewFileExplainsTheKeyForApple() throws IOException {
+        Path file = dir.resolve("new/mainfo.properties");
+        assertEquals(MainfoConfig.Apns.NONE, MainfoConfig.load(file).apns());
+        String written = Files.readString(file);
+        for (String setting : new String[] {"apns-key-file=", "apns-key-id=", "apns-team-id=",
+                "apns-topic=app.ccysoft.mainfo", "apns-environment=production"}) {
+            assertTrue(written.contains("\n" + setting), setting);
+        }
+        assertTrue(written.contains("Write a path of Windows with /"), written);
+        assertTrue(written.contains("Never put the key"), written);
+    }
+
+    @Test
     void existingFileIsNotRewritten() throws IOException {
         String content = "# mine\nport=9000\n";
         load(content);

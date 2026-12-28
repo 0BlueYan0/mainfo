@@ -21,10 +21,18 @@ final class PushRules {
 
     /**
      * @param about     whose head is the picture
-     * @param link      what tapping it opens
-     * @param isPrivate dropped last when too much is waiting
+     * @param link      what tapping it opens in Bark
+     * @param type      what it is about, as the app is told through Apple
+     * @param seq       of the event
+     * @param time      of the event
      */
-    record Notification(String title, String body, UUID about, String link, boolean isPrivate) {
+    record Notification(String title, String body, UUID about, String link, String type, long seq,
+            long time) {
+        /** Dropped last when too much is waiting. */
+        boolean isPrivate() {
+            return type.equals("msg");
+        }
+
         @Override
         public String toString() {
             // Title and body can be a private message.
@@ -85,29 +93,38 @@ final class PushRules {
         return switch (event.type()) {
             case MSG -> settings.msg() && event.to() != null
                     && event.to().uuid().equals(settings.player())
-                    ? about(who, event.text(), event.type()) : null;
+                    ? about(who, event.text(), event) : null;
             case CHAT -> settings.mention() && mentions(event.text(), settings.player())
-                    ? about(who, event.text(), event.type()) : null;
+                    ? about(who, event.text(), event) : null;
             case JOIN -> settings.follow() && follows(settings, who.uuid())
-                    ? about(who, chinese ? "上線了" : "joined", event.type()) : null;
+                    ? about(who, chinese ? "上線了" : "joined", event) : null;
             case DEATH -> settings.death()
                     ? about(who, withoutName(chinese ? death(event) : event.text(), who.name()),
-                            event.type()) : null;
+                            event) : null;
             case ADVANCEMENT -> settings.advancement() ? about(who, chinese
                     ? "達成成就：" + text.advancement(event.key(), event.text())
-                    : "earned " + event.text(), event.type()) : null;
+                    : "earned " + event.text(), event) : null;
             case QUEST -> settings.quest() ? about(who, chinese
                     ? "完成任務：" + (event.textZh() != null ? event.textZh() : event.text())
-                    : "finished " + event.text(), event.type()) : null;
+                    : "finished " + event.text(), event) : null;
             default -> null;
         };
     }
 
-    private Notification about(PlayerRef who, String body, EventType type) {
-        String link = type == EventType.MSG
+    private Notification about(PlayerRef who, String body, Event event) {
+        String link = event.type() == EventType.MSG
                 ? "mainfo://chat?s=" + serverId + "&p=" + who.uuid()
                 : "mainfo://feed?s=" + serverId;
-        return new Notification(who.name(), body, who.uuid(), link, type == EventType.MSG);
+        String type = switch (event.type()) {
+            case MSG -> "msg";
+            case CHAT -> "mention";
+            case JOIN -> "join";
+            case DEATH -> "death";
+            case ADVANCEMENT -> "advancement";
+            default -> "quest";
+        };
+        return new Notification(
+                who.name(), body, who.uuid(), link, type, event.seq(), event.time());
     }
 
     /** The whole name, not a part of a longer one. Chinese around it is no part of a name. */

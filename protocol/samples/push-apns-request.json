@@ -1,0 +1,18 @@
+{
+  "method": "apns",
+  "token": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "language": "zh-Hant",
+  "msg": true,
+  "mention": true,
+  "follow": true,
+  "death": false,
+  "advancement": false,
+  "quest": true,
+  "followed": [
+    {
+      "uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405",
+      "name": "Sam"
+    }
+  ]
+}

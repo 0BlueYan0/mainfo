@@ -23,6 +23,7 @@ import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicInteger;
 import mainfo.common.push.FakeBark;
 import mainfo.common.push.PushStore;
+import mainfo.common.push.PushTarget;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -335,10 +336,10 @@ class PushTest {
                                     frame.getClassName().equals(PushStore.class.getName()))));
             // The address is changed and its key found to be gone, while the PUT waits.
             PushStore.Settings old = store.all().get(0);
-            store.put(new PushStore.Settings(old.device(), old.player(), other, old.language(),
+            store.put(new PushStore.Settings(old.device(), old.player(), new PushTarget.Bark(other), old.language(),
                     old.msg(), old.mention(), old.follow(), old.death(), old.advancement(),
                     old.quest(), old.followed(), false));
-            store.markFailed(old.device(), other);
+            store.markFailed(old.device(), new PushTarget.Bark(other));
         }
         putting.join(10_000);
         assertEquals(204, status.get());

@@ -104,6 +104,20 @@ struct SamplesTests {
                 #expect(status.state == .on)
                 #expect(status.url == "https://api.day.app/AbCdEf123456")
                 #expect(status.settings == (try sampleSettings()))
+            // An app that cannot use Apple yet still has to understand a server that can.
+            case "push-apns-off-response.json":
+                let status = try await answering(name).push()
+                #expect(status.methods == ["bark", "apns"])
+                #expect(status.state == .off)
+            case "push-apns-response.json":
+                let status = try await answering(name).push()
+                #expect(status.methods == ["bark", "apns"])
+                #expect(status.state == .on)
+                #expect(status.url == nil)
+                #expect(status.settings == (try sampleSettings()))
+            // Read by the tests of the mod until the app can use Apple.
+            case "push-apns-request.json", "push-apns-test-request.json", "apns-notification.json":
+                break
             case "push-request.json":
                 let transport = FakeTransport(204)
                 try await APIClient(baseURL: base, token: "t", transport: transport)

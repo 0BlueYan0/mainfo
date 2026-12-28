@@ -1,0 +1,34 @@
+{
+  "methods": [
+    "bark",
+    "apns"
+  ],
+  "apns": {
+    "topic": "app.ccysoft.mainfo",
+    "environment": "production"
+  },
+  "kinds": [
+    "msg",
+    "mention",
+    "follow",
+    "death",
+    "advancement",
+    "quest"
+  ],
+  "state": "on",
+  "method": "apns",
+  "tokenHash": "331ab04caa328927f706627b812f4139f9ec42a6d61f17e468a70c41a48d8f67",
+  "language": "zh-Hant",
+  "msg": true,
+  "mention": true,
+  "follow": true,
+  "death": false,
+  "advancement": false,
+  "quest": true,
+  "followed": [
+    {
+      "uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405",
+      "name": "Sam"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package mainfo.common.push;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import java.io.Closeable;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -36,9 +38,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Sends the notifications on threads of its own, so that a slow Bark server holds up neither the
- * game nor the storing of events. A device has one notification on the way at a time, the oldest it
- * has waiting, so that they arrive in their order and the other threads are left to other devices.
+ * Sends the notifications on threads of its own, so that a slow Bark server or a slow Apple holds up
+ * neither the game nor the storing of events. A device has one notification on the way at a time, the
+ * oldest it has waiting, so that they arrive in their order and the other threads are left to other
+ * devices. Only one which waits out a failure of Apple lets the later ones pass.
  */
 public final class Pusher implements Closeable {
     private static final Logger LOG = LoggerFactory.getLogger("Mainfo");
@@ -57,6 +60,12 @@ public final class Pusher implements Closeable {
     private static final Duration CLOSE_WAIT = Duration.ofSeconds(2);
     private static final List<Duration> RETRIES =
             List.of(Duration.ofSeconds(5), Duration.ofSeconds(30));
+    /** What Apple asks for after a failure of its own. */
+    private static final Duration SERVER_ERROR_WAIT = Duration.ofMinutes(15);
+    /** How long Apple keeps a notification for a phone which is off. */
+    private static final Duration KEPT = Duration.ofDays(1);
+    /** That somebody joined is of no use later. */
+    private static final Duration KEPT_JOIN = Duration.ofMinutes(10);
 
     public enum TestResult {
         SENT,
@@ -72,11 +81,15 @@ public final class Pusher implements Closeable {
 
     /**
      * @param due in {@link System#nanoTime}, later than now for another try
-     * @param failedAt the address whose failure it waits after, or null
-     * @param arrival the place in the order of the events, which another try keeps
+     * @param failedAt where it went when it failed and now waits after, or null
+     * @param arrival  the place in the order of the events, which another try keeps
+     * @param collapse the same for every try, so that Apple shows it once
+     * @param serverFailed whether Apple failed once, after which it is tried once only
+     * @param aside    waits out that failure, without holding back the later ones
      */
     private record Job(String device, UUID player, PushRules.Notification notification, int tries,
-            long due, long arrival, String failedAt) {}
+            long due, long arrival, PushTarget failedAt, String collapse, boolean serverFailed,
+            boolean aside) {}
 
     /** What is known of the Bark of a device, in the order in which due ones are taken. */
     private enum Speed {
@@ -89,15 +102,15 @@ public final class Pusher implements Closeable {
     private static final class Turn {
         /** When it was last sent to, counted in sends. 0 if never. */
         long served;
-        /** The address of the last answer, which the rest is about. Null before the first. */
-        String url;
+        /** Where the last answer came from, which the rest is about. Null before the first. */
+        PushTarget target;
         Speed speed = Speed.UNTRIED;
         int timeouts;
         boolean paused;
         long pausedUntil;
 
         void forget() {
-            url = null;
+            target = null;
             speed = Speed.UNTRIED;
             timeouts = 0;
             paused = false;
@@ -109,6 +122,11 @@ public final class Pusher implements Closeable {
     private final Skins skins;
     private final UUID serverId;
     private final Transport transport;
+    /** Null if the owner has no key for Apple. */
+    private final ApnsClient apns;
+    private final Duration serverErrorWait;
+    private final PushCipher cipher = new PushCipher(new SecureRandom());
+    private final Clock clock;
     private final List<Duration> retries;
     private final Duration pause;
     /** One thread is left to devices that are not known to be slow. */
@@ -134,13 +152,25 @@ public final class Pusher implements Closeable {
     private final Set<Future<?>> waitingTests = ConcurrentHashMap.newKeySet();
     private volatile boolean testsStopped;
 
+    /** @param apns null if there is no key for Apple */
     public Pusher(PushStore store, DeviceStore devices, GameBridge game, Skins skins,
-            UUID serverId, Clock clock, BarkClient bark) {
-        this(store, devices, game, skins, serverId, clock, bark, RETRIES, PAUSE, THREADS);
+            UUID serverId, Clock clock, BarkClient bark, ApnsClient apns) {
+        this(store, devices, game, skins, serverId, clock, bark, apns, RETRIES, PAUSE, THREADS,
+                SERVER_ERROR_WAIT);
     }
 
     Pusher(PushStore store, DeviceStore devices, GameBridge game, Skins skins, UUID serverId,
             Clock clock, Transport transport, List<Duration> retries, Duration pause, int threads) {
+        this(store, devices, game, skins, serverId, clock, transport, null, retries, pause,
+                threads, SERVER_ERROR_WAIT);
+    }
+
+    Pusher(PushStore store, DeviceStore devices, GameBridge game, Skins skins, UUID serverId,
+            Clock clock, Transport transport, ApnsClient apns, List<Duration> retries,
+            Duration pause, int threads, Duration serverErrorWait) {
+        this.apns = apns;
+        this.serverErrorWait = serverErrorWait;
+        this.clock = clock;
         this.store = store;
         this.game = game;
         this.skins = skins;
@@ -180,30 +210,49 @@ public final class Pusher implements Closeable {
         return store;
     }
 
+    Duration serverErrorWait() {
+        return serverErrorWait;
+    }
+
+    /** The way of Apple, if the owner has a key for it. */
+    public Optional<ApnsClient> apns() {
+        return Optional.ofNullable(apns);
+    }
+
+    /** False for a phone of Apple while the server has no key. */
+    private boolean canSend(PushTarget target) {
+        return target instanceof PushTarget.Bark || apns != null;
+    }
+
     /** Takes a stored event. Does not wait for the network. */
     public void offer(Event event) {
         for (PushRules.Delivery delivery : rules.apply(event)) {
             if (rate.tryAcquire(delivery.device())) {
-                store.get(delivery.device()).ifPresent(settings -> add(new Job(delivery.device(),
-                        settings.player(), delivery.notification(), 0, System.nanoTime(),
-                        arrivals.getAndIncrement(), null)));
+                store.get(delivery.device())
+                        .filter(settings -> canSend(settings.target()))
+                        .ifPresent(settings -> add(new Job(delivery.device(), settings.player(),
+                                delivery.notification(), 0, System.nanoTime(),
+                                arrivals.getAndIncrement(), null, UUID.randomUUID().toString(),
+                                false, false)));
             }
         }
     }
 
     /** Sends one notification and waits for the answer. */
-    public TestResult test(String address, String language) {
+    public TestResult test(PushTarget target, String language) {
+        if (!canSend(target)) {
+            return TestResult.FAILED;
+        }
+        // Before a place is taken, which a failure here would never give back.
+        Callable<Boolean> send = testSend(target, language);
         if (!testing.tryAcquire()) {
             return TestResult.BUSY;
         }
-        Map<String, String> fields = fields(game.serverName(),
-                language.equals("zh-Hant") ? "通知設定好了" : "Notifications work", null,
-                "mainfo://feed?s=" + serverId);
-        Future<BarkClient.Result> sent;
+        Future<Boolean> sent;
         try {
             sent = testers.submit(() -> {
                 try {
-                    return transport.send(address, fields);
+                    return send.call();
                 } finally {
                     testing.release();
                 }
@@ -219,7 +268,7 @@ public final class Pusher implements Closeable {
         }
         try {
             // Looking up a name has no time limit of its own.
-            return sent.get(TEST_WAIT.toMillis(), TimeUnit.MILLISECONDS) == BarkClient.Result.SENT
+            return sent.get(TEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)
                     ? TestResult.SENT : TestResult.FAILED;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -229,6 +278,23 @@ public final class Pusher implements Closeable {
         } finally {
             waitingTests.remove(sent);
         }
+    }
+
+    /** What sends the test and says whether it was taken. */
+    private Callable<Boolean> testSend(PushTarget target, String language) {
+        String title = game.serverName();
+        String body = language.equals("zh-Hant") ? "通知設定好了" : "Notifications work";
+        if (target instanceof PushTarget.Bark bark) {
+            Map<String, String> fields =
+                    fields(title, body, null, "mainfo://feed?s=" + serverId);
+            return () -> transport.send(bark.url(), fields) == BarkClient.Result.SENT;
+        }
+        PushTarget.Apple apple = (PushTarget.Apple) target;
+        byte[] payload = cipher.payload(apple, language,
+                new PushCipher.Content("test", title, body, serverId, null, null, null));
+        long expiration = (clock.millis() + KEPT_JOIN.toMillis()) / 1000;
+        return () -> apns.send(apple.token(), UUID.randomUUID().toString(), expiration, payload)
+                == ApnsClient.Result.SENT;
     }
 
     /**
@@ -247,16 +313,19 @@ public final class Pusher implements Closeable {
         fields.put("title", title);
         fields.put("body", body);
         fields.put("group", game.serverName());
-        if (about != null) {
-            JsonElement skin = JsonParser.parseString(skins.listing().json())
-                    .getAsJsonObject().getAsJsonObject("skins").get(about.toString());
-            if (skin != null) {
-                fields.put("icon",
-                        "https://mc-heads.net/avatar/" + skin.getAsString() + "/180");
-            }
+        String skin = about == null ? null : skin(about);
+        if (skin != null) {
+            fields.put("icon", "https://mc-heads.net/avatar/" + skin + "/180");
         }
         fields.put("url", link);
         return fields;
+    }
+
+    /** The hash of the skin, or null if it is not known. */
+    private String skin(UUID player) {
+        JsonElement skin = JsonParser.parseString(skins.listing().json())
+                .getAsJsonObject().getAsJsonObject("skins").get(player.toString());
+        return skin == null ? null : skin.getAsString();
     }
 
     private void add(Job job) {
@@ -280,23 +349,31 @@ public final class Pusher implements Closeable {
     /**
      * A device only pushes out its own notifications, and private messages last. When the whole
      * queue is full, the device with the most waiting loses one, so that a few devices cannot push
-     * out the others.
+     * out the others. Those which wait out a failure of Apple are counted by themselves, with
+     * limits of the same size, as they stay far longer and would leave no room for the next ones.
      *
      * @return false if the new one is the one to drop
      */
     private boolean makeRoom(Job job) {
         Map<String, Integer> held = new HashMap<>();
-        queue.forEach(waiting -> held.merge(waiting.device(), 1, Integer::sum));
+        int total = 0;
+        for (Job waiting : queue) {
+            if (waiting.aside() == job.aside()) {
+                held.merge(waiting.device(), 1, Integer::sum);
+                total++;
+            }
+        }
         int mine = held.merge(job.device(), 1, Integer::sum);
         boolean ownFull = mine > PER_DEVICE;
-        if (!ownFull && queue.size() < CAPACITY) {
+        if (!ownFull && total < CAPACITY) {
             return true;
         }
         LOG.warn("Too many notifications are waiting, one is dropped");
         Job other = null;
         Job secret = null;
         for (Job waiting : queue) {
-            if (ownFull && !waiting.device().equals(job.device())) {
+            if (waiting.aside() != job.aside()
+                    || ownFull && !waiting.device().equals(job.device())) {
                 continue;
             }
             int count = held.get(waiting.device());
@@ -331,6 +408,14 @@ public final class Pusher implements Closeable {
                 List<Job> ready = new ArrayList<>();
                 Set<String> seen = new HashSet<>();
                 for (Job job : queue) {
+                    // Not the oldest of its device while it waits out a failure of Apple.
+                    if (job.aside()) {
+                        long left = delay(job, now);
+                        if (left > 0) {
+                            wait = Math.min(wait, left);
+                            continue;
+                        }
+                    }
                     // Only the oldest of a device, even while that one waits for another try.
                     if (!seen.add(job.device()) || busy.contains(job.device())
                             || sending.getOrDefault(job.player(), 0) >= THREADS_PER_PLAYER) {
@@ -408,7 +493,7 @@ public final class Pusher implements Closeable {
     /** How long until it may be sent. */
     private long delay(Job job, long now) {
         // The wait after a failure of one address says nothing about another one.
-        long left = job.failedAt() == null || hasAddress(job.device(), job.failedAt())
+        long left = job.failedAt() == null || hasTarget(job.device(), job.failedAt())
                 ? job.due() - now : 0;
         Turn turn = turn(job.device());
         return turn.paused ? Math.max(left, turn.pausedUntil - now) : left;
@@ -426,16 +511,16 @@ public final class Pusher implements Closeable {
         return turns.computeIfAbsent(device, id -> new Turn());
     }
 
-    /** A device whose Bark keeps timing out rests, and its notifications wait. */
-    private void record(String device, String url, BarkClient.Result result) {
+    /** A device to which sending keeps timing out rests, and its notifications wait. */
+    private void record(String device, PushTarget target, boolean timedOut) {
         synchronized (queue) {
             // The address was changed while this was on the way.
-            if (!hasAddress(device, url)) {
+            if (!hasTarget(device, target)) {
                 return;
             }
             Turn turn = turn(device);
-            turn.url = url;
-            if (result != BarkClient.Result.TIMED_OUT) {
+            turn.target = target;
+            if (!timedOut) {
                 turn.speed = Speed.ANSWERS;
                 turn.timeouts = 0;
                 return;
@@ -453,15 +538,15 @@ public final class Pusher implements Closeable {
     private void forgetAnOldAddress(String device) {
         synchronized (queue) {
             Turn turn = turns.get(device);
-            if (turn != null && turn.url != null && !hasAddress(device, turn.url)) {
+            if (turn != null && turn.target != null && !hasTarget(device, turn.target)) {
                 turn.forget();
                 queue.notifyAll();
             }
         }
     }
 
-    private boolean hasAddress(String device, String url) {
-        return store.get(device).map(settings -> settings.url().equals(url)).orElse(false);
+    private boolean hasTarget(String device, PushTarget target) {
+        return store.get(device).map(settings -> settings.target().equals(target)).orElse(false);
     }
 
     private void run() {
@@ -486,30 +571,82 @@ public final class Pusher implements Closeable {
 
     private void send(Job job) {
         PushStore.Settings settings = store.get(job.device()).orElse(null);
-        if (settings == null || !rules.mayReceive(settings)) {
+        if (settings == null || !canSend(settings.target()) || !rules.mayReceive(settings)) {
             return;
         }
+        if (settings.target() instanceof PushTarget.Bark bark) {
+            sendBark(job, bark);
+        } else {
+            sendApple(job, (PushTarget.Apple) settings.target(), settings.language());
+        }
+    }
+
+    private void sendBark(Job job, PushTarget.Bark target) {
         PushRules.Notification notification = job.notification();
-        BarkClient.Result result = transport.send(settings.url(), fields(notification.title(),
+        BarkClient.Result result = transport.send(target.url(), fields(notification.title(),
                 notification.body(), notification.about(), notification.link()));
-        record(job.device(), settings.url(), result);
+        record(job.device(), target, result == BarkClient.Result.TIMED_OUT);
         switch (result) {
             case KEY_GONE -> {
                 LOG.info("Bark no longer knows the key of device {}", job.device());
-                store.markFailed(job.device(), settings.url());
+                store.markFailed(job.device(), target);
             }
-            case UNREACHABLE, TIMED_OUT -> {
-                if (job.tries() < retries.size()) {
-                    add(new Job(job.device(), job.player(), notification, job.tries() + 1,
-                            System.nanoTime() + retries.get(job.tries()).toNanos(), job.arrival(),
-                            settings.url()));
-                } else {
-                    LOG.debug("Gave up a notification for device {}", job.device());
-                }
-            }
+            case UNREACHABLE, TIMED_OUT -> retry(job, target);
             case REFUSED -> LOG.debug("Bark refused a notification for device {}", job.device());
             case SENT -> { }
         }
+    }
+
+    private void sendApple(Job job, PushTarget.Apple target, String language) {
+        PushRules.Notification notification = job.notification();
+        Duration kept = notification.type().equals("join") ? KEPT_JOIN : KEPT;
+        long expires = notification.time() + kept.toMillis();
+        if (clock.millis() >= expires) {
+            return;
+        }
+        byte[] payload = cipher.payload(target, language, new PushCipher.Content(
+                notification.type(), notification.title(), notification.body(), serverId,
+                notification.about(), skin(notification.about()), notification.seq()));
+        ApnsClient.Result result =
+                apns.send(target.token(), job.collapse(), expires / 1000, payload);
+        record(job.device(), target, result == ApnsClient.Result.TIMED_OUT);
+        switch (result) {
+            case DEVICE_GONE -> {
+                LOG.info("Apple no longer knows the phone of device {}", job.device());
+                store.markFailed(job.device(), target);
+            }
+            case UNREACHABLE, TIMED_OUT -> retry(job, target);
+            case BUSY -> {
+                if (job.tries() < retries.size()) {
+                    later(job, target, job.tries() + 1, retries.get(retries.size() - 1),
+                            job.serverFailed(), false);
+                }
+            }
+            case SERVER_ERROR -> {
+                if (!job.serverFailed()) {
+                    later(job, target, job.tries(), serverErrorWait, true, true);
+                }
+            }
+            case OWNER, REFUSED ->
+                    LOG.debug("Apple refused a notification for device {}", job.device());
+            case SENT -> { }
+        }
+    }
+
+    /** After no connection, which holds back the later ones of the device and so keeps the order. */
+    private void retry(Job job, PushTarget target) {
+        if (job.tries() < retries.size()) {
+            later(job, target, job.tries() + 1, retries.get(job.tries()), job.serverFailed(), false);
+        } else {
+            LOG.debug("Gave up a notification for device {}", job.device());
+        }
+    }
+
+    private void later(Job job, PushTarget failedAt, int tries, Duration wait,
+            boolean serverFailed, boolean aside) {
+        add(new Job(job.device(), job.player(), job.notification(), tries,
+                System.nanoTime() + wait.toNanos(), job.arrival(), failedAt, job.collapse(),
+                serverFailed, aside));
     }
 
     /** Sends what is waiting for a moment, then drops the rest so the game server can stop. */

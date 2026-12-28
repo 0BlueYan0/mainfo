@@ -27,17 +27,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The notification settings of each device, kept in one file. The address lets anyone send to the
- * phone, so it is never logged.
+ * The notification settings of each device, kept in one file. Where they go to lets anyone send to
+ * the phone, so it is never logged.
  */
 public final class PushStore {
     private static final Logger LOG = LoggerFactory.getLogger("Mainfo");
 
-    public record Settings(String device, UUID player, String url, String language, boolean msg,
+    public record Settings(String device, UUID player, PushTarget target, String language, boolean msg,
             boolean mention, boolean follow, boolean death, boolean advancement,
             boolean quest, List<PlayerRef> followed, boolean failed) {
-        /** The only way of sending so far. */
-        public static final String BARK = "bark";
         /** The switches, as the protocol names them. */
         public static final List<String> KINDS =
                 List.of("msg", "mention", "follow", "death", "advancement", "quest");
@@ -47,15 +45,39 @@ public final class PushStore {
         }
 
         public Settings failed(boolean now) {
-            return new Settings(device, player, url, language, msg, mention, follow, death,
+            return new Settings(device, player, target, language, msg, mention, follow, death,
                     advancement, quest, followed, now);
         }
 
-        /** The settings as the protocol sends them, without the state. */
-        public JsonObject toJson() {
+        /** The settings as the protocol sends them, without the state and any secret of Apple. */
+        public JsonObject toResponse() {
             JsonObject json = new JsonObject();
-            json.addProperty("method", BARK);
-            json.addProperty("url", url);
+            json.addProperty("method", target.method());
+            if (target instanceof PushTarget.Bark bark) {
+                json.addProperty("url", bark.url());
+            } else {
+                json.addProperty("tokenHash", ((PushTarget.Apple) target).tokenHash());
+            }
+            addChoices(json);
+            return json;
+        }
+
+        /** As the file keeps them, with all that is needed to send. */
+        private JsonObject toFile() {
+            JsonObject json = new JsonObject();
+            json.addProperty("method", target.method());
+            if (target instanceof PushTarget.Bark bark) {
+                json.addProperty("url", bark.url());
+            } else {
+                PushTarget.Apple apple = (PushTarget.Apple) target;
+                json.addProperty("token", apple.token());
+                json.addProperty("key", apple.key());
+            }
+            addChoices(json);
+            return json;
+        }
+
+        private void addChoices(JsonObject json) {
             json.addProperty("language", language);
             json.addProperty("msg", msg);
             json.addProperty("mention", mention);
@@ -71,7 +93,6 @@ public final class PushStore {
                 players.add(entry);
             }
             json.add("followed", players);
-            return json;
         }
 
         @Override
@@ -139,16 +160,16 @@ public final class PushStore {
     }
 
     /**
-     * Also drops other devices of the player with the same address, as they are the same phone,
-     * paired again.
+     * Also drops the other devices which are the same phone, paired again: those of the player with
+     * the same address of Bark, and all with the same token of Apple, which names one app on one
+     * phone.
      *
      * @throws UncheckedIOException if it cannot be saved. Nothing changes then.
      */
     public synchronized void put(Settings settings) {
         Map<String, Settings> next = new LinkedHashMap<>(devices);
-        next.values().removeIf(other -> other.player().equals(settings.player())
-                && other.url().equals(settings.url())
-                && !other.device().equals(settings.device()));
+        next.values().removeIf(other -> !other.device().equals(settings.device())
+                && samePhone(other, settings));
         next.put(settings.device(), settings);
         try {
             write(next);
@@ -157,6 +178,14 @@ public final class PushStore {
         }
         devices = next;
         saved.accept(settings.device());
+    }
+
+    private static boolean samePhone(Settings one, Settings other) {
+        if (one.target() instanceof PushTarget.Apple apple) {
+            return other.target() instanceof PushTarget.Apple also
+                    && apple.token().equals(also.token());
+        }
+        return one.player().equals(other.player()) && one.target().equals(other.target());
     }
 
     /** At once, even if it cannot be saved. */
@@ -170,9 +199,9 @@ public final class PushStore {
     }
 
     /** Unless the address was changed in the meantime. */
-    public synchronized void markFailed(String device, String url) {
+    public synchronized void markFailed(String device, PushTarget target) {
         Settings settings = devices.get(device);
-        if (settings == null || settings.failed() || !settings.url().equals(url)) {
+        if (settings == null || settings.failed() || !settings.target().equals(target)) {
             return;
         }
         Map<String, Settings> next = new LinkedHashMap<>(devices);
@@ -193,7 +222,7 @@ public final class PushStore {
     private void write(Map<String, Settings> next) throws IOException {
         JsonArray entries = new JsonArray();
         for (Settings settings : next.values()) {
-            JsonObject json = settings.toJson();
+            JsonObject json = settings.toFile();
             json.addProperty("device", settings.device());
             json.addProperty("player", settings.player().toString());
             json.addProperty("failed", settings.failed());
@@ -223,8 +252,17 @@ public final class PushStore {
         for (JsonElement element
                 : JsonParser.parseString(content).getAsJsonObject().getAsJsonArray("devices")) {
             JsonObject json = element.getAsJsonObject();
-            // A way of sending from a newer version is not this version's to use.
-            if (!Settings.BARK.equals(json.get("method").getAsString())) {
+            PushTarget target;
+            String method = json.get("method").getAsString();
+            if (method.equals(PushTarget.BARK)) {
+                target = new PushTarget.Bark(
+                        BarkClient.address(json.get("url").getAsString()).orElseThrow());
+            } else if (method.equals(PushTarget.APNS)) {
+                target = PushTarget.Apple.of(
+                        json.get("token").getAsString(), json.get("key").getAsString())
+                        .orElseThrow();
+            } else {
+                // A way of sending from a newer version is not this version's to use.
                 continue;
             }
             List<PlayerRef> followed = new ArrayList<>();
@@ -236,7 +274,7 @@ public final class PushStore {
             Settings settings = new Settings(
                     json.get("device").getAsString(),
                     UUID.fromString(json.get("player").getAsString()),
-                    BarkClient.address(json.get("url").getAsString()).orElseThrow(),
+                    target,
                     json.get("language").getAsString(),
                     json.get("msg").getAsBoolean(),
                     json.get("mention").getAsBoolean(),

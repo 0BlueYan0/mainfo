@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 import mainfo.common.auth.DeviceStore;
 import mainfo.common.auth.PairingService;
 import mainfo.common.http.MainfoServer;
+import mainfo.common.push.ApnsClient;
+import mainfo.common.push.ApnsKey;
 import mainfo.common.push.BarkClient;
 import mainfo.common.push.PushStore;
 import mainfo.common.push.Pusher;
@@ -95,10 +97,22 @@ public final class MainfoCore implements Closeable {
         return start(dataDir, config, game, tuning, bark, null, null);
     }
 
+    /** With another way to reach Apple, for tests. It is used whatever the settings say. */
+    public static MainfoCore start(Path dataDir, MainfoConfig config, GameBridge game,
+            MainfoServer.Tuning tuning, BarkClient bark, ApnsClient apns) throws IOException {
+        return start(dataDir, config, game, tuning, bark, apns, null, null);
+    }
+
     /** With everything that can be replaced, for tests. */
     public static MainfoCore start(Path dataDir, MainfoConfig config, GameBridge game,
             MainfoServer.Tuning tuning, BarkClient bark, QuestSource quests, GameFiles files)
             throws IOException {
+        return start(dataDir, config, game, tuning, bark, null, quests, files);
+    }
+
+    private static MainfoCore start(Path dataDir, MainfoConfig config, GameBridge game,
+            MainfoServer.Tuning tuning, BarkClient bark, ApnsClient apns, QuestSource quests,
+            GameFiles files) throws IOException {
         MainfoCore core = null;
         EventStore events = null;
         boolean started = false;
@@ -116,7 +130,8 @@ public final class MainfoCore implements Closeable {
                         quests, files, dataDir, config.downloadAssets(), tuning.clock(),
                         tuning.questPatience());
             }
-            core.run(game, id, tuning, bark);
+            core.run(game, id, tuning, bark, apns != null ? apns
+                    : apns(dataDir, config.apns(), tuning.clock()));
             started = true;
             return core;
         } catch (RuntimeException e) {
@@ -133,12 +148,20 @@ public final class MainfoCore implements Closeable {
         }
     }
 
-    private void run(GameBridge game, UUID id, MainfoServer.Tuning tuning, BarkClient bark)
-            throws IOException {
+    /** Null without a usable key, which leaves only Bark. */
+    private static ApnsClient apns(Path dataDir, MainfoConfig.Apns settings, Clock clock) {
+        // The data folder is in the folder of the server, where the owner starts a relative path.
+        return ApnsKey.load(settings, dataDir.toAbsolutePath().getParent())
+                .map(key -> new ApnsClient(key, settings.topic(), settings.environment(), clock))
+                .orElse(null);
+    }
+
+    private void run(GameBridge game, UUID id, MainfoServer.Tuning tuning, BarkClient bark,
+            ApnsClient apns) throws IOException {
         // Binds first, which is what most likely fails, before there is any thread to stop.
         server = new MainfoServer(
                 this, config, game, id, events, pairing, this::pairView, quests, tuning);
-        pusher = new Pusher(pushStore, devices, game, skins, id, clock, bark);
+        pusher = new Pusher(pushStore, devices, game, skins, id, clock, bark, apns);
         pipeline = new EventPipeline(events, QUEUE_CAPACITY, event -> {
             server.publish(event);
             pusher.offer(event);

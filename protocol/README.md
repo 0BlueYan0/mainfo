@@ -125,11 +125,11 @@ A `404` with `no_quests`, or with `not_found` from a mod that is too old, means 
 
 ## Notifications
 
-The settings belong to one device. `methods` are the ways this server can send, and apps ignore those they do not know. `kinds` are the switches of the table below that this server knows. A mod too old for `kinds` knows all but `quest`. `method` is the one in use. Only `bark` exists so far, with the address of the phone at Bark as `url`: `https://`, a host and the key. Whatever follows the key is cut off. What the Bark app copies can be a whole `curl` command, so apps take the address out of it. In the example with JSON the path is `/push`, and the key is the `device_key`. The mod does not connect to private addresses.
+The settings belong to one device. `methods` are the ways this server can send, and apps ignore those they do not know. `kinds` are the switches of the table below that this server knows. A mod too old for `kinds` knows all but `quest`. `method` is the one in use: `bark` or `apns`, one per device.
 
-`state` is `off`, `on`, or `failed` when Bark no longer knows the key. The settings are kept then, and nothing is sent until a `PUT` brings a `url`, which may be the same one.
+`state` is `off`, `on`, or `failed` when nothing can reach the phone. The settings are kept then, and nothing is sent until a `PUT` brings the address again (`url` for Bark, `token` and `key` for Apple), which may be the same one.
 
-`PUT` replaces all of the settings. Without `url` the stored one stays, which is a `bad_request` if there is none. The first `PUT` turns notifications on, so apps send a test before it. The test uses the stored `url` if it has none of its own, and changes nothing.
+`PUT` replaces all of the settings. Without the address of its method the stored one stays, which is a `bad_request` if there is none for that method, so changing the method always needs the address. The address of the other method is a `bad_request` too. The first `PUT` turns notifications on, so apps send a test before it. The test uses the stored address if it has none of its own, and changes nothing.
 
 | Field | Sends when |
 |---|---|
@@ -138,9 +138,61 @@ The settings belong to one device. `methods` are the ways this server can send, 
 | `follow` | one of `followed` joins, at most 50 players |
 | `death`, `advancement`, `quest` | anybody dies, earns an advancement or finishes a quest. `quest` is off if it is left out, and an event without `player` sends nothing |
 
-Nothing is sent while the player is in the game. `language` is `zh-Hant` or `en`. The text of the message is part of the notification, so the notification service can read it.
+Nothing is sent while the player is in the game. `language` is `zh-Hant` or `en`.
+
+### Bark
+
+The address of the phone at Bark is `url`: `https://`, a host and the key. Whatever follows the key is cut off. What the Bark app copies can be a whole `curl` command, so apps take the address out of it. In the example with JSON the path is `/push`, and the key is the `device_key`. The mod does not connect to private addresses. A device is `failed` when Bark no longer knows the key.
+
+The text of the message is part of the notification, so the notification service can read it.
 
 Tapping a notification opens `mainfo://chat?s=<server id>&p=<uuid of the other player>` or `mainfo://feed?s=<server id>`. Any web page can make such a link, so apps may only show something for it, never send.
+
+### Apple
+
+Only on a server whose owner has a key for Apple: `methods` then has `apns`, and there is `apns` with the `topic`, which is the bundle id of the app the key can send to, and the `environment`, `production` or `sandbox`. An app uses `apns` only if both match its own. Without the key, `PUT` and test with `apns` are a `bad_request`, and a device which already uses `apns` is shown as `failed` until the key is back. Samples: `push-apns-off-response`, `push-apns-response`, `push-apns-request`, `push-apns-test-request`.
+
+| Field of a request | Value |
+|---|---|
+| `token` | The device token in hex, 64 to 200 characters and an even number of them. The server keeps it in lowercase |
+| `key` | 32 random bytes which the app makes for this server, in standard Base64 with padding |
+
+Both or neither. Anything else is a `bad_request`. The server never answers with them. With `apns`, `GET` has `tokenHash`: the SHA-256 of the lowercase token as text, in lowercase hex. An app whose token has another hash sends the new one.
+
+One token is kept for one device only, whoever's it is, as it names one app on one phone.
+
+What Apple gets, and what reaches the notification service extension:
+
+```json
+{
+  "aps": {"alert": {"title": "Mainfo", "body": "New notification"}, "sound": "default", "mutable-content": 1},
+  "k": "<key id>",
+  "c": "<sealed content>"
+}
+```
+
+- The `body` of the alert is `New notification` or `有新的通知`, after `language`. It and the title are what shows when the content cannot be opened.
+- `k` is the first 16 lowercase hex characters of the SHA-256 of the 32 bytes of the key. The app finds its key by it.
+- `c` is standard Base64 of 12 bytes of nonce, the ciphertext and a tag of 16 bytes, with AES-256-GCM. The additional authenticated data are the ASCII bytes of `k`. In CryptoKit this is `AES.GCM.SealedBox(combined:)` opened with `authenticating:`.
+- The whole of it is at most 4096 bytes. A longer `body` of the content is cut between two characters and ends with `…`.
+
+The plaintext is JSON in UTF-8:
+
+| Field | Value |
+|---|---|
+| `type` | `msg`, `mention`, `join`, `death`, `advancement`, `quest` or `test` |
+| `title` | The name of the player, or of the server for a test |
+| `body` | The message, or what happened, in the language of the settings |
+| `server` | `server.id`, not the name |
+| `player` | The UUID of who it is about. Not in a test |
+| `skin` | The hash of their skin, as in `skins`. Left out if it is not known |
+| `seq` | The `seq` of the event. Not in a test |
+
+There is no link: an app opens the chat with `player` for `msg`, the public chat for `mention`, and the feed otherwise. Ignore fields you do not know.
+
+`apns-notification.json` is one example for the tests of both sides: the `key`, the `payload` as Apple gets it and the `content` inside. It was made with the key bytes 0 to 31 and the nonce bytes `a0` to `ab`.
+
+Apple drops a notification a day after the event, and a `join` after 10 minutes. A device is `failed` when Apple no longer knows its token.
 
 ## Game text
 
@@ -183,6 +235,8 @@ The body is `{"error": "<code>"}`.
 | 500 | `internal` | The server failed. Its log says why |
 | 502 | `push_failed` | The notification service refused the test or could not be reached |
 | 503 | | Too many requests for the map, or the quests are not read yet. Without a body. Ask again later |
+
+A `502` `push_failed` says no more, whichever the method. A `bad_request` for `/push` can also mean that the server has no key for `apns`: ask `GET /api/v1/push` again.
 
 Lengths are counted in UTF-16 code units, like Minecraft does: `length()` in Java and Kotlin, `utf16.count` in Swift.
 

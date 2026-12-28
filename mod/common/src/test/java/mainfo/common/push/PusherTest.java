@@ -104,7 +104,7 @@ class PusherTest {
     private String phone(PlayerRef player, String key) {
         String device = phones.pair(player);
         phones.settings(device, new PushStore.Settings(device, player.uuid(),
-                "https://bark.example/" + key, "en", true, true, false, true, false, false, List.of(),
+                new PushTarget.Bark("https://bark.example/" + key), "en", true, true, false, true, false, false, List.of(),
                 false));
         return device;
     }
@@ -248,7 +248,7 @@ class PusherTest {
 
     private void onlyPrivate(String device, PlayerRef player, String key) {
         phones.settings(device, new PushStore.Settings(device, player.uuid(),
-                "https://bark.example/" + key, "en", true, false, false, false, false, false, List.of(),
+                new PushTarget.Bark("https://bark.example/" + key), "en", true, false, false, false, false, false, List.of(),
                 false));
     }
 
@@ -590,11 +590,11 @@ class PusherTest {
         hold = new CountDownLatch(1);
         Pusher pusher = pusher(1);
         CompletableFuture<Pusher.TestResult> result = CompletableFuture.supplyAsync(
-                () -> pusher.test("https://bark.example/key001", "en"));
+                () -> pusher.test(new PushTarget.Bark("https://bark.example/key001"), "en"));
         await(() -> sent.size() == 1);
         pusher.stopTests();
         assertEquals(Pusher.TestResult.FAILED, result.get(1, TimeUnit.SECONDS));
-        assertEquals(Pusher.TestResult.FAILED, pusher.test("https://bark.example/key001", "en"));
+        assertEquals(Pusher.TestResult.FAILED, pusher.test(new PushTarget.Bark("https://bark.example/key001"), "en"));
     }
 
     @Test
@@ -618,17 +618,17 @@ class PusherTest {
         Pusher pusher = pusher(1);
         List<Thread> waiting = new ArrayList<>();
         for (int i = 0; i < 2; i++) {
-            Thread thread = new Thread(() -> pusher.test("https://bark.example/key001", "en"));
+            Thread thread = new Thread(() -> pusher.test(new PushTarget.Bark("https://bark.example/key001"), "en"));
             thread.start();
             waiting.add(thread);
         }
         await(() -> sent.size() == 2);
-        assertEquals(Pusher.TestResult.BUSY, pusher.test("https://bark.example/key001", "en"));
+        assertEquals(Pusher.TestResult.BUSY, pusher.test(new PushTarget.Bark("https://bark.example/key001"), "en"));
         hold.countDown();
         for (Thread thread : waiting) {
             thread.join(5000);
         }
-        assertEquals(Pusher.TestResult.SENT, pusher.test("https://bark.example/key001", "zh-Hant"));
+        assertEquals(Pusher.TestResult.SENT, pusher.test(new PushTarget.Bark("https://bark.example/key001"), "zh-Hant"));
         assertEquals("通知設定好了", sent.get(sent.size() - 1).text());
         assertEquals("Example Server", sent.get(sent.size() - 1).fields().get("title"));
     }
