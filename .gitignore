@@ -15,7 +15,7 @@ build/
 run/
 out/
 .build/
-*.xcodeproj/
+xcuserdata/
 DerivedData/
 node_modules/
 

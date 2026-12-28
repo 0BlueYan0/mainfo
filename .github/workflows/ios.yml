@@ -27,13 +27,16 @@ jobs:
           echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Test the checks of the upload
-        run: python3 -B -m unittest discover -s ci -p 'test_*.py'
+        run: |
+          python3 -B -m unittest discover -s ci -p 'test_*.py'
+          python3 -B -m unittest discover -s ci_scripts -p 'test_*.py'
 
       - name: Test MainfoKit
         working-directory: ios/MainfoKit
         run: swift test
 
-      - name: Install XcodeGen
+      # Xcode Cloud builds the project as it is in the repository.
+      - name: Compare the Xcode project with project.yml
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
@@ -41,6 +44,11 @@ jobs:
             | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          git add -A .
+          if ! git diff --cached --exit-code -- .; then
+            echo "::error::run xcodegen generate in ios and commit what it writes"
+            exit 1
+          fi
 
       # Signed ad hoc, because the Keychain refuses an app without a signature.
       - name: Unit tests
@@ -170,15 +178,6 @@ jobs:
           app=$(ls -d /Applications/Xcode_27.1*.app | head -1)
           echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
 
-      - name: Install XcodeGen
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" \
-            | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-
       # Signed ad hoc, because the Keychain refuses an app without a signature.
       - name: Screenshot tests
         id: tests
@@ -265,15 +264,6 @@ jobs:
           ls -d /Applications/Xcode*.app
           app=$(ls -d /Applications/Xcode_27.1*.app | head -1)
           echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
-
-      - name: Install XcodeGen
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" \
-            | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       # Signed ad hoc, because the Keychain refuses an app without a signature.
       - name: Notification tests

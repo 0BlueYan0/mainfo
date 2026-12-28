@@ -1,0 +1,7 @@
+// ci_scripts/ci_pre_xcodebuild.sh writes both anew for a build that goes to TestFlight.
+
+// The app and its extension need the same one.
+CURRENT_PROJECT_VERSION = 1
+
+// `production` in a build that a server can reach through Apple. Empty, the app offers Bark.
+MAINFO_PUSH_ENVIRONMENT =

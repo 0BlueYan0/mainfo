@@ -1,3 +1,5 @@
+# Mainfo.xcodeproj and the files in Config, except Mainfo.xcconfig, are made from this. Run
+# `xcodegen generate` (2.49.1) after a change here or a new file, and commit what it writes.
 name: Mainfo
 options:
   bundleIdPrefix: app.ccysoft
@@ -7,15 +9,15 @@ options:
 packages:
   MainfoKit:
     path: MainfoKit
+configFiles:
+  Debug: Config/Mainfo.xcconfig
+  Release: Config/Mainfo.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_EMIT_LOC_STRINGS: "YES"
-    # `production` in a build that a server can reach through Apple. Empty, the app offers Bark.
-    MAINFO_PUSH_ENVIRONMENT: ""
 targets:
   Mainfo:
     type: application
@@ -34,7 +36,7 @@ targets:
       - package: MainfoKit
       - target: MainfoNotice
     entitlements:
-      path: build/Mainfo.entitlements
+      path: Config/Mainfo.entitlements
       properties:
         # Xcode writes `production` when it exports for TestFlight.
         aps-environment: development
@@ -50,7 +52,7 @@ targets:
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: samples
     info:
-      path: build/Info.plist
+      path: Config/Info.plist
       properties:
         CFBundleDisplayName: Mainfo
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -78,7 +80,7 @@ targets:
     dependencies:
       - package: MainfoKit
     entitlements:
-      path: build/MainfoNotice.entitlements
+      path: Config/MainfoNotice.entitlements
       properties:
         # Not the group of the app, which has the tokens.
         keychain-access-groups:
@@ -88,7 +90,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo.notice
     info:
-      path: build/Notice-Info.plist
+      path: Config/Notice-Info.plist
       properties:
         CFBundleDisplayName: Mainfo
         CFBundleShortVersionString: $(MARKETING_VERSION)
