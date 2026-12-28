@@ -194,7 +194,12 @@ struct LeftRoom: View {
 
 /// How the bell on the desk looks.
 enum NoticeBell: Equatable {
-    case quiet, ringing, broken
+    case quiet, ringing
+    case broken(NoticeTrouble)
+
+    var trouble: NoticeTrouble? {
+        if case .broken(let trouble) = self { trouble } else { nil }
+    }
 }
 
 /// The mark on whatever leads to an address that stopped working.
@@ -253,14 +258,13 @@ struct RightRoom: View {
             }
             .frame(width: 132, height: 116)
             .overlay(alignment: .topTrailing) {
-                if bell == .broken { AlertMark().padding(.top, 16).padding(.trailing, 14) }
+                if bell.trouble != nil { AlertMark().padding(.top, 16).padding(.trailing, 14) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.steady)
         .accessibilityLabel("Notifications")
-        .accessibilityValue(
-            bell == .broken ? Text("The address of Bark no longer works") : Text(verbatim: ""))
+        .accessibilityValue(bell.trouble?.message ?? Text(verbatim: ""))
     }
 }
 

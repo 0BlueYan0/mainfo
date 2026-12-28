@@ -119,7 +119,7 @@ final class DrawingTests: XCTestCase {
     // MARK: - Icons
 
     func testEveryIconStaysInsideItsBox() throws {
-        XCTAssertEqual(Icon.allCases.count, 57)
+        XCTAssertEqual(Icon.allCases.count, 58)
         for icon in Icon.allCases {
             let box = try bounds(icon.path)
             XCTAssertGreaterThanOrEqual(box[0], 0, "\(icon)")

@@ -63,6 +63,41 @@ final class DemoTests: XCTestCase {
         try XCTUnwrap(model.online.first { $0.name == name })
     }
 
+    // MARK: iPhone notifications
+
+    func testTheDemoOfAnAppThatCanBePushedTurnsNotificationsOffAndOn() async throws {
+        var asked = 0
+        let registration = PushRegistration(
+            topic: AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"),
+            register: { asked += 1 })
+        let permission = FakePermission(.unasked, answer: .denied)
+        registration.permission = permission
+        let keys = MemoryNoticeKeys()
+        let store = ServerStore(
+            directory: directory, tokens: tokens, keys: keys, registration: registration
+        ) { [network] report in network.transport(report) }
+        _ = try await enter(store)
+        let notice = try XCTUnwrap(store.notice)
+        await notice.load()
+        XCTAssertEqual(notice.page, .apple)
+        await notice.sendTest()
+        XCTAssertTrue(notice.rowSent)
+        await notice.turnOff()
+        XCTAssertEqual(notice.page, .start)
+        await notice.enable()
+        XCTAssertEqual(notice.page, .apple)
+        XCTAssertNil(notice.problem)
+        await notice.load()
+        XCTAssertEqual(notice.page, .apple)
+
+        XCTAssertEqual(asked, 0, "the system is not asked for a token")
+        XCTAssertEqual(permission.reads + permission.asks, 0)
+        XCTAssertNil(keys.key(for: DemoServer.id))
+        XCTAssertTrue(network.requests.isEmpty)
+        store.leaveDemo()
+        store.setActive(false)
+    }
+
     // MARK: No network, no files
 
     func testWalkingTheWholeDemoAsksNothingAndWritesNothing() async throws {

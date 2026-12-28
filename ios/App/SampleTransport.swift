@@ -22,6 +22,11 @@ import UIKit
 /// followed) change that, `-test-fails`, `-test-hangs` and `-test-limited` what
 /// becomes of a test, and `-paste-short` and `-paste-address` have an address pasted already.
 ///
+/// `-push-native` is an app that can be pushed, on a server with a key for Apple: notifications
+/// are then those of the iPhone, or Bark with `-push-bark`. The system is never asked. It allows
+/// them, unless `-perm-no` says that it does not, or `-perm-ask` that it has not asked yet, and
+/// then its question stays open.
+///
 /// The quests are those of `SampleQuests` with `-design`. `-quests-flat` has chapters without groups,
 /// `-quests-stuck` nothing to do, `-quests-full` all done, `-quests-none` no quests, and
 /// `-quests-load` never finishes reading them.
@@ -82,8 +87,22 @@ enum SampleData {
                 keepQuests(directory.appending(path: "quests-\(paired.server.id.uuidString.lowercased())"))
             }
         }
-        let store = ServerStore(directory: directory, tokens: tokens) { report in
+        var registration: PushRegistration?
+        if arguments.contains("-push-native") {
+            let asks = arguments.contains("-perm-ask")
+            let permission = FixedNoticePermission(
+                fixed: asks ? .unasked : arguments.contains("-perm-no") ? .denied : .allowed,
+                neverAnswers: asks)
+            registration = ServerStore.pretendRegistration(
+                AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"),
+                permission: permission)
+        }
+        let store = ServerStore(directory: directory, tokens: tokens, registration: registration) { report in
             SampleTransport(server: server, report: report)
+        }
+        // "Sent" stays long enough for its picture.
+        if registration != nil {
+            store.notice?.pause = { _ in try await Task.sleep(for: .seconds(3600)) }
         }
         // The sample pairing answers with the id of the server saved above.
         if arguments.contains("-switch") {
@@ -179,13 +198,21 @@ private struct SampleServer: Sendable {
     /// Sam and Mia, who is away, are followed.
     var push: Data {
         let kinds = #""kinds":["msg","mention","follow","death","advancement","quest"]"#
+        let native = arguments.contains("-push-native")
+        let methods =
+            native
+            ? #""methods":["bark","apns"],"apns":{"topic":"app.ccysoft.mainfo","environment":"production"}"#
+            : #""methods":["bark"]"#
         if arguments.contains("-push-off") {
-            return Data(#"{"methods":["bark"],\#(kinds),"state":"off"}"#.utf8)
+            return Data(#"{\#(methods),\#(kinds),"state":"off"}"#.utf8)
         }
+        let way =
+            native && !arguments.contains("-push-bark")
+            ? #""method":"apns""# : #""method":"bark","url":"https://api.day.app/AbCdEf123456""#
         let state = arguments.contains("-push-failed") ? "failed" : "on"
         let followed = arguments.contains("-push-empty") ? "" : "\(DesignSample.sam),\(DesignSample.mia)"
         return Data(
-            #"{"methods":["bark"],\#(kinds),"state":"\#(state)","url":"https://api.day.app/AbCdEf123456","msg":true,"mention":true,"follow":true,"death":false,"advancement":false,"quest":false,"followed":[\#(followed)]}"#
+            #"{\#(methods),\#(kinds),"state":"\#(state)",\#(way),"msg":true,"mention":true,"follow":true,"death":false,"advancement":false,"quest":false,"followed":[\#(followed)]}"#
                 .utf8)
     }
 

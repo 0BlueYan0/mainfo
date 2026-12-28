@@ -17,12 +17,14 @@ final class PushTests: XCTestCase {
     private let new = Data(repeating: 2, count: 32)
     private var asked = 0
     private var pauses = Pauses()
+    private let permission = FakePermission(.allowed)
 
     private func registration() -> PushRegistration {
         let made = PushRegistration(
             topic: AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"),
             register: { [weak self] in self?.asked += 1 })
         made.pause = { [pauses] in try await pauses.pause($0) }
+        made.permission = permission
         return made
     }
 
@@ -420,5 +422,33 @@ final class PushTests: XCTestCase {
         XCTAssertNil(keys.key(for: first))
         XCTAssertNotNil(keys.key(for: second))
         XCTAssertEqual(forgotten, [first])
+    }
+
+    // MARK: The settings of the phone
+
+    func testComingBackShowsThatTheSystemTurnedNotificationsOff() async throws {
+        for id in [first, second] {
+            keys.set(NoticeKey.make(), for: id)
+            answer(id, token: old)
+        }
+        let store = try store(registration())
+        let notice = try XCTUnwrap(store.notice)
+        await notice.load()
+        XCTAssertEqual(notice.page, .apple)
+        XCTAssertNil(notice.trouble)
+
+        permission.set(.denied)
+        store.setActive(true)
+        await waitFor("the settings of the phone") { notice.page == .paused }
+        XCTAssertEqual(notice.trouble, .systemOff)
+        // The permission is one for all servers, so another one does not show what was before.
+        store.select(second)
+        XCTAssertEqual(store.notice?.allowed, .denied)
+
+        permission.set(.allowed)
+        store.setActive(false)
+        store.setActive(true)
+        await waitFor("the permission again") { notice.page == .apple }
+        store.setActive(false)
     }
 }

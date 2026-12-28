@@ -4,6 +4,12 @@ import Observation
 
 /// What the notification page shows.
 enum NoticePage: Equatable {
+    /// The one button that turns the notifications of the iPhone on.
+    case start
+    /// The switches of the notifications of the iPhone.
+    case apple
+    /// The same, while the iPhone does not show any.
+    case paused
     /// The three steps.
     case setup
     /// Another address, while the old one keeps working.
@@ -19,6 +25,11 @@ enum NoticeProblem: Equatable {
     case badAddress, testFailed, notSaved
 }
 
+/// Why notifications that are on do not arrive.
+enum NoticeTrouble: Equatable {
+    case bark, systemOff, other
+}
+
 enum NoticeStep: Equatable {
     case waiting, current, done
 }
@@ -26,6 +37,8 @@ enum NoticeStep: Equatable {
 /// What a tapped notification asks to see.
 enum LinkTarget: Equatable {
     case chat(UUID)
+    /// The name is known too, from a notification only the server can have made.
+    case player(Player)
     case feed
 }
 
@@ -40,6 +53,21 @@ final class NoticeModel {
     /// Whether the mod can tell about finished quests. Not before the first answer.
     private(set) var knowsQuests = false
     private(set) var state = PushState.off
+    /// The way the server sends, `bark` or `apns`.
+    private(set) var method: String?
+    /// Whether this server can reach this app through Apple.
+    private(set) var appleUsable = false
+    /// Notifications of the iPhone are being turned on.
+    private(set) var enabling = false
+    /// The last try to switch from Bark met a system that does not allow notifications.
+    private var refused = false
+    /// The test that could not be sent was one for turning on.
+    private var enableFailed = false
+    /// Changes when a turning on is given up.
+    @ObservationIgnored private var attempt = 0
+    /// The visit in which the settings of the phone were opened.
+    @ObservationIgnored private var settingsVisit: Int?
+    @ObservationIgnored private var retired = false
     /// As the switches show them, which is ahead of the server while a change is on its way.
     private(set) var settings = PushSettings()
     /// What the page says went wrong. A change nobody knows the fate of stays on it until the
@@ -75,6 +103,7 @@ final class NoticeModel {
     /// The settings and the address the server has confirmed.
     private var confirmed = PushSettings()
     private var url: String?
+    private var tokenHash: String?
     /// The address the last test went to, which is the one to turn on.
     private var tested: String?
     private var turningOff = false
@@ -115,10 +144,19 @@ final class NoticeModel {
         localizations.first?.hasPrefix("zh") == true ? "zh-Hant" : "en"
     }
 
+    /// `nil` before it is read, and in a build that cannot be reached through Apple.
+    var allowed: NoticeAllowed? { phone?.allowed }
+
     var page: NoticePage {
         if sent { return .sent }
+        if method == "apns" && state != .off {
+            guard appleUsable else { return .setup }
+            if state == .on && allowed == .allowed { return .apple }
+            if state == .on && allowed == .denied { return .paused }
+            return .start
+        }
         switch state {
-        case .off: return .setup
+        case .off: return appleUsable ? .start : .setup
         case .failed: return .bad
         case .on: return editing ? .edit : .on
         }
@@ -127,7 +165,26 @@ final class NoticeModel {
     var canTest: Bool { canRepeatTest && !trimmed.isEmpty }
 
     /// For a test of an address that is known already.
-    var canRepeatTest: Bool { !busy && secondsLeft == 0 }
+    var canRepeatTest: Bool { !busy && !enabling && secondsLeft == 0 }
+
+    var canEnable: Bool { canRepeatTest && !turningOff }
+
+    /// Whether the page of Bark offers the notifications of the iPhone.
+    var canSwitch: Bool {
+        appleUsable && method != "apns" && (page == .on || page == .bad)
+    }
+
+    var switchDenied: Bool { canSwitch && refused && allowed == .denied }
+
+    var switchFailed: Bool { canSwitch && enableFailed && failure == .testFailed }
+
+    /// Also `nil` while the permission is not read, so that no dot flashes.
+    var trouble: NoticeTrouble? {
+        guard state != .off else { return nil }
+        guard method == "apns" else { return state == .failed ? .bark : nil }
+        if allowed == .denied { return .systemOff }
+        return state == .failed || allowed == .unasked ? .other : nil
+    }
 
     /// Runs four times a second while the page is open.
     func refresh() {
@@ -166,11 +223,14 @@ final class NoticeModel {
     /// Whether there was an answer. Out of reach, what is known stays.
     private func ask() async -> Bool {
         let before = changes
+        // Before the question: the page must not show before both are known.
+        await phone?.readAllowed()
         do {
             let status = try await client.push()
             answered = true
             heard = status
-            available = status.methods.contains("bark")
+            appleUsable = canUseApple(status)
+            available = status.methods.contains("bark") || appleUsable
             knowsQuests = status.knowsQuests
             // An answer to a question asked before a change says nothing about what is set now.
             guard before == changes, waiting == 0 else { return true }
@@ -184,6 +244,7 @@ final class NoticeModel {
             answered = true
             heard = nil
             available = false
+            appleUsable = false
             knowsQuests = false
         } catch {
             return false
@@ -191,9 +252,16 @@ final class NoticeModel {
         return true
     }
 
+    private func canUseApple(_ status: PushStatus) -> Bool {
+        guard let phone else { return false }
+        return status.methods.contains("apns") && status.apple == phone.topic
+    }
+
     private func adopt(_ status: PushStatus) {
         unsure = false
         state = status.state
+        method = status.method
+        tokenHash = status.tokenHash
         url = status.url
         confirmed = status.settings
         if state == .failed && address.isEmpty { address = status.url ?? "" }
@@ -240,8 +308,10 @@ final class NoticeModel {
     func sendTest() async {
         refresh()
         guard canRepeatTest else { return }
-        let inline = page == .on
+        let apple = page == .apple
+        let inline = page == .on || apple
         let before = page
+        enableFailed = false
         var target: String?
         if !inline {
             guard let found = BarkAddress.find(in: address) else {
@@ -257,7 +327,11 @@ final class NoticeModel {
         busy = true
         let asked = visit
         do {
-            try await client.testPush(url: target, language: language)
+            if apple {
+                try await client.testPush(apple: nil, language: language)
+            } else {
+                try await client.testPush(url: target, language: language)
+            }
             guard asked == visit else { return }
             busy = false
             if inline {
@@ -303,6 +377,7 @@ final class NoticeModel {
                 try await client.setPush(url: target, language: language, settings: wanted)
                 unsure = false
                 state = .on
+                method = "bark"
                 url = target
                 confirmed = wanted
             } catch {
@@ -334,6 +409,8 @@ final class NoticeModel {
         address = ""
         failure = nil
         rowSent = false
+        // Or a late answer would take the field away while it is being typed in.
+        stopEnabling()
     }
 
     /// Whether the page is to close. From a change of address it goes back to the settings.
@@ -352,7 +429,14 @@ final class NoticeModel {
         rowSent = false
         failure = nil
         tested = nil
-        if state == .on { address = "" }
+        refused = false
+        stopEnabling()
+        if state == .on && method != "apns" { address = "" }
+    }
+
+    private func stopEnabling() {
+        attempt += 1
+        enabling = false
     }
 
     // MARK: Changes
@@ -381,8 +465,12 @@ final class NoticeModel {
             let wanted = settings
             guard wanted != confirmed || unsure, state != .off else { return }
             do {
-                // No address: the server keeps the one it has.
-                try await client.setPush(url: nil, language: language, settings: wanted)
+                // No address: the server keeps the one it has, of the way it sends by now.
+                if method == "apns" {
+                    try await client.setPush(apple: nil, language: language, settings: wanted)
+                } else {
+                    try await client.setPush(url: nil, language: language, settings: wanted)
+                }
                 unsure = false
                 confirmed = wanted
             } catch {
@@ -400,11 +488,13 @@ final class NoticeModel {
     func turnOff() async {
         guard !turningOff else { return }
         turningOff = true
+        stopEnabling()
         await enqueue { [self] in
             do {
                 try await client.deletePush()
                 unsure = false
                 state = .off
+                method = nil
                 url = nil
                 confirmed = PushSettings()
             } catch {
@@ -426,6 +516,96 @@ final class NoticeModel {
     }
 
     // MARK: Apple
+
+    /// Asks the system, sends a test, and only then turns the notifications of the iPhone on,
+    /// with the switches as they are.
+    func enable() async {
+        refresh()
+        guard canEnable, appleUsable, let phone else { return }
+        failure = nil
+        enableFailed = false
+        refused = false
+        rowSent = false
+        enabling = true
+        let mine = attempt
+        let allowed = await phone.ask()
+        guard mine == attempt else { return }
+        guard allowed == .allowed else {
+            enabling = false
+            refused = true
+            return
+        }
+        let address: AppleAddress
+        do {
+            address = try await phone.address()
+            guard mine == attempt else { return }
+            try await client.testPush(apple: address, language: language)
+        } catch {
+            if case APIError.rateLimited(let seconds?) = error {
+                pausedUntil = now().addingTimeInterval(Double(seconds))
+                refresh()
+                if mine == attempt { enabling = false }
+            } else if mine == attempt {
+                enabling = false
+                enableFailed = true
+                failure = .testFailed
+            }
+            return
+        }
+        guard mine == attempt, !retired else { return }
+        await enqueue { [self] in
+            // The changes before this one may have taken long enough for the person to leave.
+            guard !retired, mine == attempt else { return }
+            let wanted = settings
+            do {
+                try await client.setPush(apple: address, language: language, settings: wanted)
+                unsure = false
+                state = .on
+                method = "apns"
+                url = nil
+                tokenHash = address.tokenHash
+                confirmed = wanted
+            } catch {
+                await askAgain()
+                guard !unsure, state == .on, method == "apns", confirmed == wanted,
+                    tokenHash == address.tokenHash
+                else {
+                    showConfirmed()
+                    guard mine == attempt else { return }
+                    enabling = false
+                    failToSave {
+                        $0.state == .on && $0.method == "apns" && $0.settings == wanted
+                            && $0.tokenHash == address.tokenHash
+                    }
+                    return
+                }
+            }
+            // Also after the page was left: the address of Bark is of no use any more.
+            self.address = ""
+            guard mine == attempt else { return }
+            enabling = false
+            editing = false
+            showRowSent()
+        }.value
+    }
+
+    /// The person is on the way to the settings of the phone, to allow what was refused.
+    func openedSettings() {
+        settingsVisit = visit
+    }
+
+    /// The permission may have changed while the app was away. Whoever went to allow it does not
+    /// have to press the button again.
+    func becameActive() async {
+        guard let phone else { return }
+        let went = settingsVisit
+        settingsVisit = nil
+        let allowed = await phone.readAllowed()
+        guard went == visit, allowed == .allowed, page == .start || (refused && canSwitch) else {
+            return
+        }
+        await enable()
+    }
 
     /// Tells the server where this phone is now, if it sends through Apple and has not heard yet.
     /// The settings stay as the server has them.
@@ -449,7 +629,10 @@ final class NoticeModel {
     }
 
     /// Called when the server is removed or paired again.
-    func retire() { phone?.retire() }
+    func retire() {
+        retired = true
+        phone?.retire()
+    }
 
     private func isBehind(_ status: PushStatus, _ token: Data) -> Bool {
         guard let phone, let address = phone.address(token: token) else { return false }

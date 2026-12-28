@@ -112,6 +112,8 @@ final class ServerStore {
     func setActive(_ active: Bool) {
         self.active = active
         if active { model?.start() } else { model?.stop() }
+        // Notifications may have been allowed or turned off in the settings of the phone.
+        if active, let notice { Task { await notice.becameActive() } }
         quests?.setActive(active)
         if active { retryRevocations() }
         // The system may have given the phone another address since. The answer comes to
@@ -157,7 +159,8 @@ final class ServerStore {
         }
     }
 
-    private func show(_ target: LinkTarget, of server: UUID) {
+    /// What the person is to see of a server that is saved here.
+    func show(_ target: LinkTarget, of server: UUID) {
         // Pairing is not interrupted.
         guard pairing == nil, servers.contains(where: { $0.id == server }) else { return }
         // What the link closes on the way is not saved.
@@ -234,6 +237,8 @@ final class ServerStore {
                 deleteCache(server.id)
                 deleteQuests(server.id)
                 outboxes[server.id] = nil
+                // Nor what they tapped, if it still waits for a screen.
+                linked = nil
             }
             servers[index] = server
         } else {
@@ -322,14 +327,21 @@ final class ServerStore {
     func enterDemo(language: String = Bundle.main.preferredLocalizations.first ?? "en") {
         guard servers.isEmpty, demo == nil else { return }
         pairing = nil
-        let demo = DemoServer(language: language)
+        // An app that can be pushed shows its own notifications, with nothing of the system.
+        let pretend = registration.map { Self.pretendRegistration($0.topic) }
+        let demo = DemoServer(language: language, apple: pretend?.topic)
         self.demo = demo
         demoHeads = Heads(pictures: DemoServer.heads)
         let model = TimelineModel(
             server: demo.server, token: DemoServer.token, cache: nil, seed: demo.seed,
             makeTransport: { demo.reporting($0) }, outbox: Outbox(now: now))
         self.model = model
-        notice = client(for: demo.server).map { NoticeModel(client: $0, language: language) }
+        let phone = pretend.map {
+            ApplePhone(server: demo.server.id, keys: MemoryNoticeKeys(), registration: $0)
+        }
+        notice = client(for: demo.server).map {
+            NoticeModel(client: $0, language: language, phone: phone)
+        }
         // Nothing of the demo is written, so it has no place to keep quests in.
         quests = client(for: demo.server).map {
             QuestModel(
@@ -337,6 +349,18 @@ final class ServerStore {
         }
         quests?.setActive(active)
         if active { model.start() }
+    }
+
+    /// Answers at once with a token of nobody, as the demo sends nothing anywhere.
+    static func pretendRegistration(
+        _ topic: AppleTopic,
+        permission: any NoticePermission = FixedNoticePermission(fixed: .allowed)
+    ) -> PushRegistration {
+        weak var made: PushRegistration?
+        let registration = PushRegistration(topic: topic) { made?.received(Data(count: 32)) }
+        registration.permission = permission
+        made = registration
+        return registration
     }
 
     func leaveDemo() {
@@ -494,8 +518,7 @@ final class ServerStore {
     }
 
     private func show(_ server: SavedServer) {
-        let outbox = outboxes[server.id] ?? Outbox(now: now)
-        outboxes[server.id] = outbox
+        let outbox = outbox(of: server)
         let model = TimelineModel(
             server: server, token: tokens.token(for: server.id), cache: cache(server.id),
             makeTransport: makeTransport, outbox: outbox)
@@ -513,6 +536,13 @@ final class ServerStore {
         }
         quests?.setActive(active)
         if active { model.start() }
+    }
+
+    /// What is typed for a server and on its way there, also while another one is on screen.
+    func outbox(of server: SavedServer) -> Outbox {
+        let outbox = outboxes[server.id] ?? Outbox(now: now)
+        outboxes[server.id] = outbox
+        return outbox
     }
 
     private func notice(of server: SavedServer) -> NoticeModel? {

@@ -41,11 +41,14 @@ struct DemoServer: HTTPTransport {
 
     let server: SavedServer
     private let zh: Bool
+    private let apple: AppleTopic?
     private let quests: MadeQuests
     private let state = State()
     private var report: @Sendable (Bool) async -> Void = { _ in }
 
-    init(language: String, now: Date = Date()) {
+    /// `apple` is what the app was built for, if it can be pushed.
+    init(language: String, apple: AppleTopic? = nil, now: Date = Date()) {
+        self.apple = apple
         zh = language.hasPrefix("zh")
         quests = DemoQuests.made(zh: zh)
         server = SavedServer(
@@ -82,12 +85,27 @@ struct DemoServer: HTTPTransport {
                 6, 1, "msg", sam,
                 ["text": zh ? "你要上線嗎" : "Coming online?", "to": Self.fields(Self.me)]),
         ]
-        state.push = [
-            "methods": ["bark"], "state": "on", "url": "https://api.day.app/AbCdEf123456",
-            "kinds": Self.kinds,
+        var push = Self.pushOff(apple)
+        push["state"] = "on"
+        if apple == nil {
+            push["method"] = "bark"
+            push["url"] = "https://api.day.app/AbCdEf123456"
+        } else {
+            push["method"] = "apns"
+        }
+        state.push = push.merging([
             "msg": true, "mention": true, "follow": true, "death": false, "advancement": false,
             "quest": false, "followed": Self.followed.map(Self.fields),
-        ]
+        ]) { _, new in new }
+    }
+
+    private static func pushOff(_ apple: AppleTopic?) -> [String: Any] {
+        var push: [String: Any] = ["methods": ["bark"], "kinds": kinds, "state": "off"]
+        if let apple {
+            push["methods"] = ["bark", "apns"]
+            push["apns"] = ["topic": apple.topic, "environment": apple.environment]
+        }
+        return push
     }
 
     /// What the demo starts with: the quest and the private message are news.
@@ -203,7 +221,8 @@ struct DemoServer: HTTPTransport {
         case ("PUT", "push"):
             state.lock.withLock {
                 var push = state.push
-                for (key, value) in body where key != "method" && key != "language" {
+                // As a real server, it never answers with the token or the key.
+                for (key, value) in body where !["language", "token", "key"].contains(key) {
                     push[key] = value
                 }
                 push["state"] = "on"
@@ -211,7 +230,7 @@ struct DemoServer: HTTPTransport {
             }
             return HTTPReply(body: Data(), status: 204)
         case ("DELETE", "push"):
-            state.lock.withLock { state.push = ["methods": ["bark"], "kinds": Self.kinds, "state": "off"] }
+            state.lock.withLock { state.push = Self.pushOff(apple) }
             return HTTPReply(body: Data(), status: 204)
         case ("POST", "push/test"), ("DELETE", "device"):
             return HTTPReply(body: Data(), status: 204)

@@ -1,9 +1,69 @@
 import Foundation
 import MainfoKit
+import Observation
+
+#if canImport(UserNotifications)
+import UserNotifications
+#endif
+
+/// Whether the phone lets the app show notifications.
+enum NoticeAllowed: Sendable {
+    case unasked, allowed, denied
+}
+
+/// The permission of the system, which tests, the demo and the screenshots replace.
+protocol NoticePermission: Sendable {
+    func state() async -> NoticeAllowed
+    /// Shows the question of the system, which it does once. `state` has the answer.
+    func ask() async
+}
+
+/// One that answers by itself, for where the system is never to be asked.
+struct FixedNoticePermission: NoticePermission {
+    let fixed: NoticeAllowed
+    /// The question stays open, for the picture of an app that waits for it.
+    var neverAnswers = false
+
+    func state() async -> NoticeAllowed { fixed }
+
+    func ask() async {
+        if neverAnswers { try? await Task.sleep(for: .seconds(3600)) }
+    }
+}
+
+struct SystemNoticePermission: NoticePermission {
+    func state() async -> NoticeAllowed {
+        #if canImport(UserNotifications)
+        // With the callbacks, as the settings themselves cannot leave the thread they came on.
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                switch settings.authorizationStatus {
+                case .notDetermined: continuation.resume(returning: .unasked)
+                case .denied: continuation.resume(returning: .denied)
+                // Also provisional and ephemeral, which show notifications.
+                default: continuation.resume(returning: .allowed)
+                }
+            }
+        }
+        #else
+        .unasked
+        #endif
+    }
+
+    func ask() async {
+        #if canImport(UserNotifications)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+                continuation.resume()
+            }
+        }
+        #endif
+    }
+}
 
 /// The address the system gives this phone at Apple. It can change at any time and must not be
 /// kept, so it is asked for again whenever it is needed.
-@MainActor
+@MainActor @Observable
 final class PushRegistration {
     struct NoToken: Error {}
 
@@ -13,12 +73,18 @@ final class PushRegistration {
     /// What a server has to send to for this app to get it.
     let topic: AppleTopic
     /// Every token, also one nobody has asked for.
-    var onToken: ((Data) -> Void)?
+    @ObservationIgnored var onToken: ((Data) -> Void)?
     /// Waits out the time above. Replaced by tests.
-    var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    private let ask: () -> Void
-    private var waiting: [Int: CheckedContinuation<Data, any Error>] = [:]
-    private var last = 0
+    @ObservationIgnored var pause: @Sendable (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
+    /// Replaced by tests, the demo and the screenshots.
+    @ObservationIgnored var permission: any NoticePermission = SystemNoticePermission()
+    /// As last read, one for all servers. In memory only, as it changes outside the app.
+    private(set) var allowed: NoticeAllowed?
+    @ObservationIgnored private let ask: () -> Void
+    @ObservationIgnored private var waiting: [Int: CheckedContinuation<Data, any Error>] = [:]
+    @ObservationIgnored private var last = 0
 
     init(topic: AppleTopic, register: @escaping () -> Void) {
         self.topic = topic
@@ -36,6 +102,13 @@ final class PushRegistration {
 
     /// The answer comes to `onToken`.
     func register() { ask() }
+
+    @discardableResult
+    func readAllowed() async -> NoticeAllowed {
+        let read = await permission.state()
+        if read != allowed { allowed = read }
+        return read
+    }
 
     func token() async throws -> Data {
         last += 1
@@ -86,6 +159,16 @@ final class ApplePhone {
     }
 
     var topic: AppleTopic { registration.topic }
+    var allowed: NoticeAllowed? { registration.allowed }
+
+    @discardableResult
+    func readAllowed() async -> NoticeAllowed { await registration.readAllowed() }
+
+    /// Shows the question of the system if it was never answered.
+    func ask() async -> NoticeAllowed {
+        if await registration.readAllowed() == .unasked { await registration.permission.ask() }
+        return await registration.readAllowed()
+    }
 
     /// To turn notifications on. The key is kept before the server gets it, so that the extension
     /// can open the first notification already, and stays the same until it is forgotten.

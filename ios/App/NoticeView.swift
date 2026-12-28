@@ -48,6 +48,8 @@ struct NoticeScreen: View {
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
             }
+            // The 40 below the content are from the edge of the screen. The keyboard is still avoided.
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.ground.color.ignoresSafeArea())
@@ -103,6 +105,18 @@ struct NoticeScreen: View {
 
     @ViewBuilder private var content: some View {
         switch notice.page {
+        case .start:
+            startContent
+        case .apple:
+            problemRow
+            toggles
+            rows
+        case .paused:
+            ErrorNotice(Text("iPhone notifications are off"))
+            settingsButton
+            problemRow
+            toggles.opacity(0.55)
+            offCard
         case .setup:
             step(0, "Install Bark", Text(verbatim: "App Store"), icon: .download) {
                 notice.tookStep(0)
@@ -134,6 +148,7 @@ struct NoticeScreen: View {
             problemRow
             testButton
         case .bad:
+            switchSection
             ErrorNotice(Text("The address of Bark no longer works"))
             addressCard
             problemRow
@@ -142,6 +157,7 @@ struct NoticeScreen: View {
         case .sent:
             sentContent
         case .on:
+            switchSection
             problemRow
             toggles
             rows
@@ -286,7 +302,9 @@ struct NoticeScreen: View {
     @ViewBuilder private var problemRow: some View {
         switch notice.problem {
         case .badAddress: ErrorNotice(Text("The address of Bark is not right"))
-        case .testFailed: ErrorNotice(Text("The test could not be sent"))
+        // The one of turning on stands above its button.
+        case .testFailed:
+            if !notice.switchFailed { ErrorNotice(Text("The test could not be sent")) }
         case .notSaved: ErrorNotice(Text("The change was not saved"))
         case nil: EmptyView()
         }
@@ -317,7 +335,7 @@ struct NoticeScreen: View {
 
     @ViewBuilder private var sentContent: some View {
         VStack(spacing: Metrics.section) {
-            RingingBell()
+            DeskBell(ringing: true)
             Text("Sent. Did it arrive?")
                 .font(.system(.title, design: .rounded, weight: .bold))
                 .multilineTextAlignment(.center)
@@ -343,6 +361,109 @@ struct NoticeScreen: View {
             }
         }
         .disabled(!notice.canRepeatTest)
+    }
+
+    // MARK: Notifications of the iPhone
+
+    @ViewBuilder private var startContent: some View {
+        let denied = notice.allowed == .denied
+        VStack(spacing: Metrics.section) {
+            NoticeFigure(muted: denied)
+            if denied {
+                Text("iPhone notifications are off")
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .padding(.bottom, Metrics.section)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if denied {
+            settingsButton
+        } else {
+            problemRow
+            enableButton
+        }
+    }
+
+    private var enableButton: some View {
+        PrimaryButton(waiting: notice.enabling || notice.secondsLeft > 0) {
+            Task { await notice.enable() }
+        } label: {
+            if notice.enabling {
+                Spinner(size: 22)
+                Text("Turning on")
+            } else if notice.secondsLeft > 0 {
+                countdown
+            } else if notice.problem == .testFailed {
+                IconView(.retry, size: 22, weight: 2.4)
+                Text("Retry")
+            } else {
+                IconView(.bell, size: 22, weight: 2.2)
+                Text("Turn on notifications")
+            }
+        }
+        .disabled(!notice.canEnable)
+    }
+
+    private var settingsButton: some View {
+        PrimaryButton {
+            notice.openedSettings()
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                openURL(url)
+            }
+        } label: {
+            IconView(.settings, size: 22, weight: 2.1)
+            Text("Open Settings")
+        }
+    }
+
+    /// Above the page of Bark, on a server that can reach this app through Apple too.
+    @ViewBuilder private var switchSection: some View {
+        if notice.canSwitch {
+            if notice.switchDenied {
+                ErrorNotice(Text("iPhone notifications are off"))
+                settingsButton
+            }
+            if notice.switchFailed {
+                ErrorNotice(Text("The test could not be sent"))
+            }
+            switchButton
+        }
+    }
+
+    private var switchButton: some View {
+        let title: LocalizedStringKey =
+            notice.enabling
+            ? "Switching to iPhone notifications"
+            : notice.secondsLeft > 0
+                ? "Send in \(notice.secondsLeft) s" : "Use iPhone notifications"
+        return Button {
+            Task { await notice.enable() }
+        } label: {
+            HStack(spacing: 12) {
+                if notice.enabling {
+                    Spinner(size: 24)
+                } else if notice.secondsLeft > 0 {
+                    IconView(.activity, size: 24, weight: 2.1)
+                } else {
+                    IconView(.phone, size: 24, weight: 2.1)
+                }
+                Text(title)
+                    .font(Self.title)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(palette.tabInk)
+            .padding(.horizontal, Metrics.edge)
+            .padding(.vertical, Metrics.small)
+            .frame(minHeight: 56)
+            .background(palette.tabOn.color, in: RoundedRectangle(cornerRadius: Metrics.bubble))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.steady)
+        .disabled(!notice.canEnable)
     }
 
     // MARK: Once it is on
@@ -478,14 +599,22 @@ struct NoticeScreen: View {
                 }
                 .monospacedDigit()
                 .disabled(!notice.canRepeatTest)
-                line
-                row("Change the address", ink: palette.ink) {
-                    IconView(.link, size: 24, weight: 2.1)
-                } action: {
-                    notice.changeAddress()
+                // The notifications of the iPhone have no address to change.
+                if notice.page == .on {
+                    line
+                    row("Change the address", ink: palette.ink) {
+                        IconView(.link, size: 24, weight: 2.1)
+                    } action: {
+                        notice.changeAddress()
+                    }
+                    .disabled(notice.enabling)
                 }
             }
         }
+        offCard
+    }
+
+    private var offCard: some View {
         card {
             row("Turn off notifications", ink: palette.danger) {
                 IconView(.close, size: 24, weight: 2.4)
@@ -558,16 +687,22 @@ struct NoticeScreen: View {
     }
 }
 
-/// The bell of the desk, large and ringing.
-private struct RingingBell: View {
+/// The bell of the desk, large.
+private struct DeskBell: View {
+    var ringing = false
+    /// Gray while nothing can ring.
+    var muted = false
+
     @Environment(\.palette) private var palette
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Path(svg: "M18 46c-7-12-5-26 5-35M114 46c7-12 5-26-5-35")
-                .stroke(palette.shade.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            if ringing {
+                Path(svg: "M18 46c-7-12-5-26 5-35M114 46c7-12 5-26-5-35")
+                    .stroke(palette.shade.color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            }
             Path(ellipseIn: CGRect(x: 59, y: 15, width: 14, height: 14)).fill(palette.pole.color)
-            Path(svg: "M26 66a40 40 0 0 1 80 0z").fill(palette.shade.color)
+            Path(svg: "M26 66a40 40 0 0 1 80 0z").fill((muted ? palette.leave : palette.shade).color)
             Path(roundedRect: CGRect(x: 16, y: 66, width: 100, height: 14), cornerRadius: 7)
                 .fill(palette.pole.color)
         }
@@ -576,6 +711,35 @@ private struct RingingBell: View {
         .scaleEffect(200.0 / 132.0)
         .frame(width: 200, height: 150)
         .accessibilityHidden(true)
+    }
+}
+
+/// The bell with what can ring it around.
+private struct NoticeFigure: View {
+    let muted: Bool
+
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            kind(.message, palette.accent, palette.accentInk, x: -11, y: 150)
+            kind(.mention, palette.accent, palette.accentInk, x: 22, y: 76)
+            kind(.join, palette.join, palette.joinInk, x: 89, y: 31)
+            kind(.death, palette.death, palette.deathInk, x: 179, y: 31)
+            kind(.advancement, palette.ach, palette.achInk, x: 246, y: 76)
+            kind(.quest, palette.quest, palette.questInk, x: 279, y: 150)
+            DeskBell(muted: muted).offset(x: 60, y: 108)
+        }
+        .frame(width: 320, height: 240, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    private func kind(_ icon: Icon, _ fill: Paint, _ ink: Paint, x: CGFloat, y: CGFloat) -> some View {
+        IconView(icon, size: 30, weight: 2.1)
+            .foregroundStyle(muted ? palette.muted : ink)
+            .frame(width: 52, height: 52)
+            .background((muted ? palette.chrome : fill).color, in: Circle())
+            .offset(x: x, y: y)
     }
 }
 #endif

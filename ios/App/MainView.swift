@@ -244,10 +244,10 @@ struct MainView: View {
         showingPlayers = false
         confirmingRemoval = false
         place.show(target)
-        if case .chat(let player) = target {
-            pendingChat.ask(player)
-        } else {
-            pendingChat.cancel()
+        switch target {
+        case .chat(let player): pendingChat.ask(player)
+        case .player(let player): openChat(player)
+        case .feed: pendingChat.cancel()
         }
         openPending()
     }
@@ -424,13 +424,11 @@ struct MainView: View {
                     IconView(.bell, size: 22, weight: 2.2).padding(.horizontal, -5)
                 }
                 .overlay(alignment: .trailing) {
-                    if notice.state == .failed {
+                    if notice.trouble != nil {
                         AlertMark().padding(.trailing, 12).allowsHitTesting(false)
                     }
                 }
-                .accessibilityValue(
-                    notice.state == .failed
-                        ? Text("The address of Bark no longer works") : Text(verbatim: ""))
+                .accessibilityValue(notice.trouble?.message ?? Text(verbatim: ""))
                 MenuDivider()
             }
             MenuRow(

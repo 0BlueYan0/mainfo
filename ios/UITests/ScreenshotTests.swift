@@ -517,6 +517,89 @@ final class ScreenshotTests: XCTestCase {
         see(failed, broken)
         _ = button(failed, "送一則測試通知")
         picture(failed, "bad")
+
+        pushScreens(suffix, extra)
+    }
+
+    /// The notifications of the iPhone, on an app that can be pushed.
+    @MainActor
+    private func pushScreens(_ suffix: String, _ extra: [String]) {
+        let design = ["-sample", "-design", "-kai", "-push-native"] + extra
+        let off = "iPhone的通知關著"
+        func button(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 20), label)
+            return button
+        }
+        func see(_ app: XCUIApplication, _ text: String) {
+            XCTAssertTrue(element(app, containing: text).waitForExistence(timeout: 20), text)
+        }
+        func picture(_ app: XCUIApplication, _ state: String) {
+            settle(app)
+            shoot(app, "shot-push-\(state)-\(suffix)")
+        }
+        func open(_ flags: [String]) -> XCUIApplication {
+            let app = launch(design + flags)
+            button(app, "右邊的房間").tap()
+            let bell = button(app, "通知")
+            settle(app)
+            bell.tap()
+            return app
+        }
+
+        let start = open(["-push-off"])
+        XCTAssertTrue(button(start, "開啟通知").isHittable)
+        picture(start, "off")
+
+        let asking = open(["-push-off", "-perm-ask"])
+        button(asking, "開啟通知").tap()
+        see(asking, "正在開啟")
+        picture(asking, "busy")
+
+        let denied = open(["-push-off", "-perm-no"])
+        see(denied, off)
+        XCTAssertTrue(button(denied, "打開設定").isHittable)
+        picture(denied, "deny")
+
+        let fails = open(["-push-off", "-test-fails"])
+        button(fails, "開啟通知").tap()
+        see(fails, "測試送不出去")
+        XCTAssertTrue(button(fails, "再試一次").isHittable)
+        picture(fails, "fail")
+
+        let on = open([])
+        _ = button(on, "再送一次測試")
+        XCTAssertFalse(on.buttons["換網址"].exists)
+        picture(on, "on")
+        button(on, "再送一次測試").tap()
+        see(on, "已送出")
+        picture(on, "sent")
+
+        let bark = open(["-push-bark"])
+        _ = button(bark, "改用iPhone通知")
+        _ = button(bark, "換網址")
+        picture(bark, "bark")
+
+        let refused = open(["-push-bark", "-perm-no"])
+        button(refused, "改用iPhone通知").tap()
+        see(refused, off)
+        _ = button(refused, "打開設定")
+        picture(refused, "bark-deny")
+
+        let paused = launch(design + ["-perm-no"])
+        let arrow = button(paused, "右邊的房間")
+        for _ in 0..<40 where arrow.value as? String != off {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertEqual(arrow.value as? String, off)
+        picture(paused, "home")
+        arrow.tap()
+        let bell = button(paused, "通知")
+        picture(paused, "bell")
+        bell.tap()
+        see(paused, off)
+        _ = button(paused, "打開設定")
+        picture(paused, "paused")
     }
 
     /// The states of the quests in the design that `QuestMapPictureTests` does not draw, on a book

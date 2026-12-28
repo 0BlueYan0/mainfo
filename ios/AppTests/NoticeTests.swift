@@ -1037,4 +1037,598 @@ final class NoticeTests: XCTestCase {
         XCTAssertNil(LinkedPlayer.find(sam.uuid, online: [], events: events, me: me))
         XCTAssertNil(LinkedPlayer.find(me.uuid, online: [me], events: events, me: me))
     }
+
+    // MARK: Apple
+
+    private let topic = AppleTopic(topic: "app.ccysoft.mainfo", environment: "production")
+    private let device = Data(repeating: 7, count: 32)
+    private let serverID = UUID(uuidString: Fixtures.serverID)!
+
+    private struct Rig {
+        let model: NoticeModel
+        let server: FakeServer
+        let keys: MemoryNoticeKeys
+        let permission: FakePermission
+        let registration: PushRegistration
+        let pauses: Pauses
+    }
+
+    private var hex: String { device.map { String(format: "%02x", $0) }.joined() }
+    private var tokenHash: String { AppleAddress(token: device, key: NoticeKey.make()).tokenHash }
+
+    /// What a server with a key for Apple answers. `method` is left out while off.
+    private func answer(
+        _ state: String = "off", method: String? = nil, methods: String = #"["bark","apns"]"#,
+        topic: String = "app.ccysoft.mainfo", environment: String? = "production",
+        hash: String? = nil
+    ) -> String {
+        var text = #"{"methods":\#(methods),"state":"\#(state)""#
+        if let environment {
+            text += #","apns":{"topic":"\#(topic)","environment":"\#(environment)"}"#
+        }
+        guard state != "off" else { return text + "}" }
+        let method = method ?? "apns"
+        text += #","method":"\#(method)""#
+        if method == "bark" { text += #","url":"https://old.example/KeyOld""# }
+        if method == "apns" { text += #","tokenHash":"\#(hash ?? tokenHash)""# }
+        return text + #","kinds":["quest"],"msg":false,"mention":true,"follow":true,"death":false,"#
+            + #""advancement":true,"quest":false,"followed":[{"uuid":"\#(sam.uuid)","name":"Sam"}]}"#
+    }
+
+    private func rig(
+        _ answer: String, allowed: NoticeAllowed = .allowed, asked: NoticeAllowed = .allowed,
+        clock: TestClock? = nil, built: Bool = true
+    ) async -> Rig {
+        let server = FakeServer()
+        server.reply("GET", "push", 200, answer)
+        server.reply("POST", "test", 204)
+        server.reply("PUT", "push", 204)
+        server.reply("DELETE", "push", 204)
+        let permission = FakePermission(allowed, answer: asked)
+        let token = device
+        weak var made: PushRegistration?
+        let registration = PushRegistration(topic: topic) { made?.received(token) }
+        registration.permission = permission
+        made = registration
+        let keys = MemoryNoticeKeys()
+        let pauses = Pauses()
+        let time = clock ?? TestClock()
+        let model = NoticeModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: server.transport { _ in }),
+            language: "zh-Hant", now: { time.now },
+            phone: built ? ApplePhone(server: serverID, keys: keys, registration: registration) : nil)
+        model.pause = { try await pauses.pause($0) }
+        await model.load()
+        return Rig(
+            model: model, server: server, keys: keys, permission: permission,
+            registration: registration, pauses: pauses)
+    }
+
+    private func sent(_ rig: Rig) -> [String] {
+        rig.server.requests.filter { $0.httpMethod != "GET" }.map {
+            "\($0.httpMethod ?? "") \($0.url?.lastPathComponent ?? "")"
+        }
+    }
+
+    func testThePageFollowsTheServerAndThePhone() async {
+        let rows: [(String, NoticeAllowed, Bool, NoticePage, Bool)] = [
+            (answer(), .unasked, true, .start, false),
+            (answer(), .denied, true, .start, false),
+            (answer(environment: nil), .allowed, true, .setup, false),
+            (answer("on", method: "bark"), .allowed, true, .on, true),
+            (answer("failed", method: "bark"), .allowed, true, .bad, true),
+            (answer("on", method: "bark", environment: nil), .allowed, true, .on, false),
+            (answer("failed", method: "bark", environment: nil), .allowed, true, .bad, false),
+            (answer("on"), .allowed, true, .apple, false),
+            (answer("on"), .denied, true, .paused, false),
+            (answer("on"), .unasked, true, .start, false),
+            (answer("failed"), .allowed, true, .start, false),
+            (answer("failed"), .denied, true, .start, false),
+            (answer("on", environment: nil), .allowed, true, .setup, false),
+            (answer("failed", environment: nil), .allowed, true, .setup, false),
+            (answer("on"), .allowed, false, .setup, false),
+        ]
+        for (index, row) in rows.enumerated() {
+            let made = await rig(row.0, allowed: row.1, built: row.2)
+            XCTAssertEqual(made.model.page, row.3, "row \(index)")
+            XCTAssertEqual(made.model.canSwitch, row.4, "row \(index)")
+            XCTAssertTrue(made.model.available, "row \(index)")
+            XCTAssertEqual(made.permission.asks, 0, "row \(index)")
+        }
+    }
+
+    func testAnotherAppOrEnvironmentOrNoMethodCannotUseApple() async {
+        for wrong in [
+            answer(topic: "app.other"), answer(environment: "sandbox"),
+            answer(methods: #"["bark"]"#), answer(environment: nil),
+        ] {
+            let made = await rig(wrong)
+            XCTAssertEqual(made.model.page, .setup, wrong)
+        }
+        let only = await rig(answer(methods: #"["apns"]"#))
+        XCTAssertTrue(only.model.available, "no need for Bark")
+        let other = await rig(answer(methods: #"["apns"]"#, environment: "sandbox"))
+        XCTAssertFalse(other.model.available)
+    }
+
+    func testNothingIsShownBeforeThePermissionIsRead() async {
+        let server = FakeServer()
+        server.reply("GET", "push", 200, answer("on"))
+        let permission = FakePermission(.denied)
+        permission.hold()
+        let registration = PushRegistration(topic: topic) {}
+        registration.permission = permission
+        let model = NoticeModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: server.transport { _ in }),
+            language: "en",
+            phone: ApplePhone(server: serverID, keys: MemoryNoticeKeys(), registration: registration))
+        let loading = Task { await model.load() }
+        await waitFor("the question") { permission.reads == 1 }
+        XCTAssertFalse(model.available)
+        XCTAssertNil(model.trouble)
+        permission.release()
+        await loading.value
+        XCTAssertEqual(model.page, .paused)
+        XCTAssertEqual(model.trouble, .systemOff)
+    }
+
+    func testTurningOnSendsATestAndOnlyThenSaves() async throws {
+        let made = await rig(answer(), allowed: .unasked)
+        await made.model.enable()
+        XCTAssertEqual(made.permission.asks, 1)
+        XCTAssertEqual(sent(made), ["POST test", "PUT push"])
+        let key = try XCTUnwrap(made.keys.key(for: serverID)).bytes.base64EncodedString()
+        for request in [made.server.requests("POST", "test")[0], made.server.requests("PUT", "push")[0]] {
+            let fields = try body(request)
+            XCTAssertEqual(fields["method"] as? String, "apns")
+            XCTAssertEqual(fields["token"] as? String, hex)
+            XCTAssertEqual(fields["key"] as? String, key)
+        }
+        XCTAssertEqual(made.model.page, .apple)
+        XCTAssertFalse(made.model.enabling)
+        XCTAssertTrue(made.model.rowSent)
+        XCTAssertNil(made.model.problem)
+        made.pauses.end()
+        await waitFor("the row") { !made.model.rowSent }
+        XCTAssertTrue(made.pauses.durations.contains(.seconds(3)))
+    }
+
+    func testARefusalOfTheSystemSendsNothing() async {
+        let made = await rig(answer(), allowed: .unasked, asked: .denied)
+        await made.model.enable()
+        XCTAssertEqual(sent(made), [])
+        XCTAssertEqual(made.model.page, .start)
+        XCTAssertEqual(made.model.allowed, .denied)
+        XCTAssertFalse(made.model.enabling)
+        XCTAssertNil(made.model.problem)
+
+        let bark = await rig(answer("on", method: "bark"), allowed: .unasked, asked: .denied)
+        XCTAssertFalse(bark.model.switchDenied, "not before the person tries")
+        await bark.model.enable()
+        XCTAssertEqual(sent(bark), [])
+        XCTAssertTrue(bark.model.switchDenied)
+        XCTAssertEqual(bark.model.page, .on)
+        XCTAssertNil(bark.model.trouble, "Bark goes on working")
+        bark.model.leave()
+        XCTAssertFalse(bark.model.switchDenied)
+    }
+
+    func testATestThatCannotBeSentSavesNothing() async {
+        let made = await rig(answer())
+        made.server.reply("POST", "test", 502, #"{"error":"push_failed"}"#)
+        await made.model.enable()
+        XCTAssertEqual(sent(made), ["POST test"])
+        XCTAssertEqual(made.model.problem, .testFailed)
+        XCTAssertEqual(made.model.page, .start)
+        XCTAssertFalse(made.model.enabling)
+        made.server.reply("POST", "test", 204)
+        await made.model.enable()
+        XCTAssertEqual(made.model.page, .apple)
+        XCTAssertNil(made.model.problem)
+    }
+
+    func testAPhoneWithoutATokenSavesNothing() async {
+        let made = await rig(answer())
+        let silent = PushRegistration(topic: topic) {}
+        silent.permission = made.permission
+        silent.pause = { _ in }
+        let model = NoticeModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: made.server.transport { _ in }),
+            language: "en",
+            phone: ApplePhone(server: serverID, keys: made.keys, registration: silent))
+        await model.load()
+        await model.enable()
+        XCTAssertEqual(sent(made), [])
+        XCTAssertEqual(model.problem, .testFailed)
+    }
+
+    func testTooManyTestsCountDownBeforeTurningOn() async {
+        let clock = TestClock()
+        let made = await rig(answer(), clock: clock)
+        made.server.reply("POST", "test", 429, #"{"error":"rate_limited"}"#, retryAfter: 40)
+        await made.model.enable()
+        XCTAssertEqual(made.model.secondsLeft, 40)
+        XCTAssertNil(made.model.problem)
+        XCTAssertFalse(made.model.canEnable)
+        XCTAssertFalse(made.model.enabling)
+        await made.model.enable()
+        XCTAssertEqual(sent(made), ["POST test"])
+        clock.advance(40)
+        made.model.refresh()
+        XCTAssertTrue(made.model.canEnable)
+    }
+
+    func testSwitchingFromBarkKeepsTheSwitches() async throws {
+        let made = await rig(answer("on", method: "bark"))
+        let before = made.model.settings
+        await made.model.enable()
+        let fields = try body(made.server.requests("PUT", "push").last)
+        XCTAssertNil(fields["url"])
+        XCTAssertNil(try body(made.server.requests("POST", "test").last)["url"])
+        XCTAssertEqual(fields["msg"] as? Bool, false)
+        XCTAssertEqual(fields["mention"] as? Bool, true)
+        XCTAssertEqual(fields["follow"] as? Bool, true)
+        XCTAssertEqual(fields["death"] as? Bool, false)
+        XCTAssertEqual(fields["advancement"] as? Bool, true)
+        XCTAssertEqual(fields["quest"] as? Bool, false)
+        XCTAssertEqual((fields["followed"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["Sam"])
+        XCTAssertEqual(made.model.page, .apple)
+        XCTAssertEqual(made.model.settings, before)
+        XCTAssertFalse(made.model.canSwitch)
+        XCTAssertEqual(made.model.address, "")
+        XCTAssertFalse(made.model.addressMarked)
+    }
+
+    func testAFailedSwitchLeavesBarkAsItWas() async {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.reply("POST", "test", 502, #"{"error":"push_failed"}"#)
+        await made.model.enable()
+        XCTAssertEqual(sent(made), ["POST test"])
+        XCTAssertEqual(made.model.page, .on)
+        XCTAssertTrue(made.model.canSwitch)
+        XCTAssertTrue(made.model.switchFailed)
+
+        // Another test of the stored address of Bark is a failure of its own.
+        await made.model.sendTest()
+        XCTAssertEqual(made.model.problem, .testFailed)
+        XCTAssertFalse(made.model.switchFailed)
+    }
+
+    func testBarkAgainWhereAppleCannotBeUsedKeepsTheSwitches() async throws {
+        let made = await rig(answer("on", environment: nil))
+        XCTAssertEqual(made.model.page, .setup)
+        made.model.address = typed
+        await made.model.sendTest()
+        await made.model.arrived()
+        let fields = try body(made.server.requests("PUT", "push").last)
+        XCTAssertEqual(fields["method"] as? String, "bark")
+        XCTAssertEqual(fields["url"] as? String, typed)
+        XCTAssertEqual(fields["msg"] as? Bool, false)
+        XCTAssertEqual(fields["advancement"] as? Bool, true)
+        XCTAssertEqual((fields["followed"] as? [Any])?.count, 1)
+        XCTAssertEqual(made.model.page, .on)
+        XCTAssertNil(made.model.trouble)
+    }
+
+    func testASaveThatDidNotArriveSaysSo() async {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.reply("PUT", "push", 500)
+        await made.model.enable()
+        XCTAssertEqual(made.model.problem, .notSaved)
+        XCTAssertFalse(made.model.switchFailed)
+        XCTAssertEqual(made.model.page, .on)
+        XCTAssertFalse(made.model.enabling)
+        made.server.reply("PUT", "push", 204)
+        await made.model.enable()
+        XCTAssertEqual(made.model.page, .apple)
+        XCTAssertNil(made.model.problem)
+    }
+
+    func testASaveThatArrivedThoughItsAnswerDidNot() async {
+        let made = await rig(answer())
+        made.server.reply("PUT", "push", 500)
+        made.server.hold("PUT")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the save") { made.server.requests("PUT", "push").count == 1 }
+        // The server has it all the same.
+        made.server.reply("GET", "push", 200, answeredAfterSaving())
+        made.server.release()
+        await enabling.value
+        XCTAssertNil(made.model.problem)
+        XCTAssertEqual(made.model.page, .apple)
+    }
+
+    /// With the switches a phone starts with, which is what turning on from off sends.
+    private func answeredAfterSaving() -> String {
+        #"{"methods":["bark","apns"],"state":"on","method":"apns","tokenHash":"\#(tokenHash)","#
+            + #""apns":{"topic":"app.ccysoft.mainfo","environment":"production"},"#
+            + #""msg":true,"mention":true,"follow":true,"death":false,"advancement":false,"followed":[]}"#
+    }
+
+    func testLeavingThePageBeforeTheSaveTurnsNothingOn() async {
+        let made = await rig(answer())
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        XCTAssertTrue(made.model.enabling)
+        made.model.leave()
+        XCTAssertFalse(made.model.enabling)
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(sent(made), ["POST test"])
+        XCTAssertEqual(made.model.page, .start)
+
+        let asking = await rig(answer(), allowed: .unasked)
+        asking.permission.holdAsk()
+        let second = Task { await asking.model.enable() }
+        await waitFor("the question of the system") { asking.permission.asks == 1 }
+        asking.model.leave()
+        asking.permission.release()
+        await second.value
+        XCTAssertEqual(sent(asking), [])
+    }
+
+    func testAServerRemovedWhileTurningOnIsNotSaved() async {
+        let made = await rig(answer())
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        made.model.retire()
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(sent(made), ["POST test"])
+    }
+
+    func testTwoTapsTurnOnOnce() async {
+        let made = await rig(answer())
+        made.server.hold("POST")
+        let first = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        XCTAssertFalse(made.model.canEnable)
+        await made.model.enable()
+        made.server.release()
+        await first.value
+        XCTAssertEqual(sent(made), ["POST test", "PUT push"])
+    }
+
+    func testASwitchChangedWhileTurningOnIsKept() async throws {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        made.model.toggle(\.death)
+        await made.model.saved()
+        XCTAssertEqual(try body(made.server.requests("PUT", "push").last)["method"] as? String, "bark")
+        made.server.release()
+        await enabling.value
+        let fields = try body(made.server.requests("PUT", "push").last)
+        XCTAssertEqual(fields["method"] as? String, "apns")
+        XCTAssertEqual(fields["death"] as? Bool, true)
+
+        // After the switch a change keeps the token the server has.
+        made.model.toggle(\.msg)
+        await made.model.saved()
+        let later = try body(made.server.requests("PUT", "push").last)
+        XCTAssertEqual(later["method"] as? String, "apns")
+        XCTAssertEqual(later["msg"] as? Bool, true)
+        XCTAssertNil(later["token"])
+    }
+
+    /// A change that waits behind the save must not be sent as if Bark were still in use.
+    func testASwitchChangedDuringTheSaveGoesThroughApple() async throws {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.hold("PUT")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the save") { made.server.requests("PUT", "push").count == 1 }
+        made.model.toggle(\.death)
+        made.server.release()
+        await enabling.value
+        await made.model.saved()
+        let fields = try body(made.server.requests("PUT", "push").last)
+        XCTAssertEqual(fields["method"] as? String, "apns")
+        XCTAssertEqual(fields["death"] as? Bool, true)
+    }
+
+    func testChangingTheAddressGivesUpTurningOn() async {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        made.model.changeAddress()
+        XCTAssertFalse(made.model.enabling)
+        made.model.address = typed
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(made.model.page, .edit)
+        XCTAssertEqual(made.model.address, typed)
+        XCTAssertEqual(sent(made), ["POST test"])
+    }
+
+    /// The save waits behind a change of a switch.
+    func testLeavingWhileTheSaveWaitsItsTurnTurnsNothingOn() async throws {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.hold("PUT")
+        made.model.toggle(\.death)
+        await waitFor("the change") { made.server.requests("PUT", "push").count == 1 }
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        // Until the answer of the test has put the save in line.
+        try await Task.sleep(for: .milliseconds(200))
+        made.model.leave()
+        made.server.release()
+        await enabling.value
+        await made.model.saved()
+        XCTAssertEqual(sent(made), ["PUT push", "POST test"])
+        XCTAssertEqual(made.model.page, .on)
+    }
+
+    func testTheAddressOfBarkGoesEvenIfThePageWasLeftDuringTheSave() async {
+        let made = await rig(answer("failed", method: "bark"))
+        XCTAssertFalse(made.model.address.isEmpty)
+        made.server.hold("PUT")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the save") { made.server.requests("PUT", "push").count == 1 }
+        made.model.leave()
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(made.model.page, .apple)
+        XCTAssertEqual(made.model.address, "")
+    }
+
+    func testTurningOffWhileSwitchingStaysOff() async {
+        let made = await rig(answer("on", method: "bark"))
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        await made.model.turnOff()
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(sent(made), ["POST test", "DELETE push"])
+        XCTAssertEqual(made.model.state, .off)
+    }
+
+    func testANewTokenWhileTurningOnDoesNotUndoASwitch() async throws {
+        let made = await rig(answer("failed", hash: "old"))
+        made.keys.set(NoticeKey.make(), for: serverID)
+        made.server.hold("POST")
+        let enabling = Task { await made.model.enable() }
+        await waitFor("the test") { made.server.requests("POST", "test").count == 1 }
+        made.model.toggle(\.death)
+        await made.model.saved()
+        // What the server has from now on, which the new token is sent with.
+        made.server.reply(
+            "GET", "push", 200,
+            answer("failed", hash: "old").replacingOccurrences(
+                of: #""death":false"#, with: #""death":true"#))
+        await made.model.renew(Data(repeating: 9, count: 32))
+        made.server.release()
+        await enabling.value
+        XCTAssertEqual(try body(made.server.requests("PUT", "push").last)["death"] as? Bool, true)
+        XCTAssertTrue(made.model.settings.death)
+    }
+
+    func testThroughAppleATestAndAChangeKeepWhatTheServerHas() async throws {
+        let made = await rig(answer("on"))
+        made.keys.set(NoticeKey.make(), for: serverID)
+        await made.model.sendTest()
+        let test = try body(made.server.requests("POST", "test").last)
+        XCTAssertEqual(test["method"] as? String, "apns")
+        XCTAssertNil(test["token"])
+        XCTAssertTrue(made.model.rowSent)
+        XCTAssertEqual(made.model.page, .apple)
+        made.model.toggle(\.msg)
+        await made.model.saved()
+        let change = try body(made.server.requests("PUT", "push").last)
+        XCTAssertEqual(change["method"] as? String, "apns")
+        XCTAssertNil(change["token"])
+        await made.model.turnOff()
+        XCTAssertNil(made.keys.key(for: serverID))
+        XCTAssertEqual(made.model.page, .start)
+    }
+
+    func testTheAppGoesOnAfterTheSettingsOfThePhoneAllowIt() async {
+        let made = await rig(answer(), allowed: .denied)
+        made.permission.set(.allowed)
+        await made.model.becameActive()
+        XCTAssertEqual(sent(made), [], "not without the button")
+
+        let still = await rig(answer(), allowed: .denied)
+        still.model.openedSettings()
+        await still.model.becameActive()
+        XCTAssertEqual(sent(still), [])
+        still.permission.set(.allowed)
+        await still.model.becameActive()
+        XCTAssertEqual(sent(still), [], "only at the first return")
+
+        let left = await rig(answer(), allowed: .denied)
+        left.model.openedSettings()
+        left.model.leave()
+        left.permission.set(.allowed)
+        await left.model.becameActive()
+        XCTAssertEqual(sent(left), [])
+
+        for state in [answer(), answer("failed"), answer("on", method: "bark")] {
+            let go = await rig(state, allowed: .denied)
+            if go.model.canSwitch { await go.model.enable() }
+            go.model.openedSettings()
+            go.permission.set(.allowed)
+            await go.model.becameActive()
+            XCTAssertEqual(sent(go), ["POST test", "PUT push"], state)
+            XCTAssertEqual(go.model.page, .apple, state)
+        }
+
+        let paused = await rig(answer("on"), allowed: .denied)
+        paused.model.openedSettings()
+        paused.permission.set(.allowed)
+        await paused.model.becameActive()
+        XCTAssertEqual(paused.model.page, .apple)
+        XCTAssertEqual(sent(paused), [], "it was on all along")
+    }
+
+    func testTheDotSaysWhatIsWrong() async {
+        let rows: [(String, NoticeAllowed, NoticeTrouble?)] = [
+            (answer(), .denied, nil),
+            (answer("on", method: "bark"), .denied, nil),
+            (answer("failed", method: "bark"), .allowed, .bark),
+            (answer("on"), .allowed, nil),
+            (answer("on"), .denied, .systemOff),
+            (answer("on"), .unasked, .other),
+            (answer("failed"), .denied, .systemOff),
+            (answer("failed"), .allowed, .other),
+        ]
+        for (index, row) in rows.enumerated() {
+            let made = await rig(row.0, allowed: row.1)
+            XCTAssertEqual(made.model.trouble, row.2, "row \(index)")
+        }
+    }
+
+    func testKeysAndTokensAreNotPrinted() async throws {
+        let made = await rig(answer())
+        await made.model.enable()
+        let key = try XCTUnwrap(made.keys.key(for: serverID)).bytes.base64EncodedString()
+        var printed = String(describing: made.model) + String(reflecting: made.model)
+        dump(made.model, to: &printed)
+        XCTAssertFalse(printed.contains(hex))
+        XCTAssertFalse(printed.contains(key))
+    }
+}
+
+/// The permission of the system, set by the test.
+final class FakePermission: NoticePermission, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: NoticeAllowed
+    private let answer: NoticeAllowed
+    private var holdsState = false
+    private var holdsAsk = false
+    private var asked = 0
+    private var read = 0
+
+    init(_ current: NoticeAllowed, answer: NoticeAllowed = .allowed) {
+        self.current = current
+        self.answer = answer
+    }
+
+    var asks: Int { lock.withLock { asked } }
+    var reads: Int { lock.withLock { read } }
+    func set(_ new: NoticeAllowed) { lock.withLock { current = new } }
+    func hold() { lock.withLock { holdsState = true } }
+    func holdAsk() { lock.withLock { holdsAsk = true } }
+    func release() {
+        lock.withLock {
+            holdsState = false
+            holdsAsk = false
+        }
+    }
+
+    func state() async -> NoticeAllowed {
+        lock.withLock { read += 1 }
+        while lock.withLock({ holdsState }) { try? await Task.sleep(for: .milliseconds(5)) }
+        return lock.withLock { current }
+    }
+
+    func ask() async {
+        lock.withLock { asked += 1 }
+        while lock.withLock({ holdsAsk }) { try? await Task.sleep(for: .milliseconds(5)) }
+        lock.withLock { current = answer }
+    }
 }

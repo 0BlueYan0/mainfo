@@ -15,6 +15,17 @@ struct SofaSeats {
 #if canImport(SwiftUI)
 import SwiftUI
 
+extension NoticeTrouble {
+    /// What VoiceOver says for the red dot.
+    var message: Text {
+        switch self {
+        case .bark: Text("The address of Bark no longer works")
+        case .systemOff: Text("iPhone notifications are off")
+        case .other: Text("Notifications do not arrive")
+        }
+    }
+}
+
 /// Three rooms side by side, the living room in the middle.
 struct HomeView: View {
     let model: TimelineModel
@@ -79,12 +90,9 @@ private struct HomeScene: View {
     }
 
     private var bell: NoticeBell? {
-        switch home.notice?.state {
-        case nil: nil
-        case .off: .quiet
-        case .on: .ringing
-        case .failed: .broken
-        }
+        guard let notice = home.notice else { return nil }
+        if notice.state == .off { return .quiet }
+        return notice.trouble.map(NoticeBell.broken) ?? .ringing
     }
 
     private var header: some View {
@@ -112,7 +120,7 @@ private struct HomeScene: View {
             arrow(.next, "Room on the right", to: current + 1)
                 // The bell that needs a look is out of sight from the other rooms.
                 .overlay(alignment: .topTrailing) {
-                    if bell == .broken && current != 2 {
+                    if bell?.trouble != nil && current != 2 {
                         Circle()
                             .fill(palette.badge.color)
                             .frame(width: 12, height: 12)
@@ -122,8 +130,8 @@ private struct HomeScene: View {
                     }
                 }
                 .accessibilityValue(
-                    bell == .broken && current != 2
-                        ? Text("The address of Bark no longer works") : Text(verbatim: ""))
+                    current != 2
+                        ? bell?.trouble?.message ?? Text(verbatim: "") : Text(verbatim: ""))
         }
     }
 
