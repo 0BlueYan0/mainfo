@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 /// The island of the demo, 512 by 512 units, which stands where a real server has its web map.
 enum DemoMap {

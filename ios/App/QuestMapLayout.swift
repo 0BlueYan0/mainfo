@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 // Where everything of a chapter is, what a finger hits and how far the map can be moved. Nothing
 // here draws, so all of it is tested without UIKit.

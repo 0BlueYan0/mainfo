@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// The server of the demo. It answers as a real one does, so that the screens of a real server show
 /// it, and holds everything in memory: no request leaves the phone and nothing is written.

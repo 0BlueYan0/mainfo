@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 struct MapPoint: Equatable {
     let x, y, z: Double
@@ -17,12 +17,12 @@ enum MapAction: Equatable {
     var script: (body: String, arguments: [String: Any]) {
         switch self {
         case .show(let map, let point):
-            guard let point else { return ("window.waypost.show(map)", ["map": map]) }
-            return ("window.waypost.show(map, x, y, z)", ["map": map, "x": point.x, "y": point.y, "z": point.z])
+            guard let point else { return ("window.mainfo.show(map)", ["map": map]) }
+            return ("window.mainfo.show(map, x, y, z)", ["map": map, "x": point.x, "y": point.y, "z": point.z])
         case .follow(let player, let map):
-            return ("window.waypost.follow(uuid, map)", ["uuid": player.uuidString.lowercased(), "map": map])
+            return ("window.mainfo.follow(uuid, map)", ["uuid": player.uuidString.lowercased(), "map": map])
         case .unfollow:
-            return ("window.waypost.unfollow()", [:])
+            return ("window.mainfo.unfollow()", [:])
         }
     }
 }
@@ -81,7 +81,7 @@ struct MapAddress: Equatable {
             let path = URLComponents(url: base, resolvingAgainstBaseURL: true)?.percentEncodedPath,
             !path.contains(";")
         else { return nil }
-        return "waypost_map=\(value); Path=\(path); Max-Age=\(maxAge); Secure; HttpOnly; SameSite=Strict"
+        return "mainfo_map=\(value); Path=\(path); Max-Age=\(maxAge); Secure; HttpOnly; SameSite=Strict"
     }
 
     /// BlueMap reads the map and the camera from the fragment, so it loads no other map first.

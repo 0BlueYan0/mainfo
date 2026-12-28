@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 #if canImport(SwiftUI) && canImport(WebKit)
 import SwiftUI
@@ -22,7 +22,7 @@ enum MapSource {
 /// `MapModel` says and reports back.
 @MainActor
 final class MapPage: NSObject, MapSurface, WKNavigationDelegate, WKScriptMessageHandler {
-    private static let handler = "waypost"
+    private static let handler = "mainfo"
 
     /// Stays while web views come and go, so that SwiftUI has one view to hold.
     let view = UIView()

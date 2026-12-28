@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 // The geometry of the chapter map. Nothing here needs UIKit, so it also runs on Linux.
 
@@ -305,11 +305,11 @@ final class QuestMapTests: XCTestCase {
         }
     }
 
-    /// The chapters of real packs, which may not go into the repository. `WAYPOST_CHAPTERS` names
+    /// The chapters of real packs, which may not go into the repository. `MAINFO_CHAPTERS` names
     /// files of them, separated by `:`.
     func testShowingAllFitsTheRealChapters() throws {
-        guard let paths = ProcessInfo.processInfo.environment["WAYPOST_CHAPTERS"] else {
-            throw XCTSkip("WAYPOST_CHAPTERS is not set")
+        guard let paths = ProcessInfo.processInfo.environment["MAINFO_CHAPTERS"] else {
+            throw XCTSkip("MAINFO_CHAPTERS is not set")
         }
         for path in paths.split(separator: ":") {
             let data = try Data(contentsOf: URL(fileURLWithPath: String(path)))

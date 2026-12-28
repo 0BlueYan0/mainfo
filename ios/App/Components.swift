@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 enum BadgeText {
     static func of(_ count: Int) -> String { count > 99 ? "99+" : String(count) }

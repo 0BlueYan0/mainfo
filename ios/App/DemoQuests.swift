@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// Quests that are made up here, and answered as a server answers them.
 struct MadeQuests: Sendable {

@@ -1,6 +1,6 @@
 #if canImport(SwiftUI)
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// The quests tab: what can be done now, or the map of a chapter.
 struct QuestScreen: View {

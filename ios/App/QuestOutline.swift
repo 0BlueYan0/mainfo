@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// The ten outlines of a quest, as the design draws them, around (0, 0).
 enum QuestOutline {

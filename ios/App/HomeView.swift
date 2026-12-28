@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// Who gets a place on the sofa, and how many do not.
 struct SofaSeats {

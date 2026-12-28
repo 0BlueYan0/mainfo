@@ -1,8 +1,8 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// The pages of the quests on the smallest phone, drawn into the screenshots of a test run. On the
 /// usual phone the UI tests go through all of them.

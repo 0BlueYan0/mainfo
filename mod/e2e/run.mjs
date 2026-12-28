@@ -1,10 +1,10 @@
 // End to end test of the NeoForge mod: a real server, three protocol-level players and HTTP calls.
 //
-//   WAYPOST_E2E_SERVER  folder of an installed NeoForge 21.1.172 server with online-mode=false.
-//                       Its Waypost data and player lists are deleted at every run.
-//   WAYPOST_E2E_JAVA    java of a Java 21
-//   WAYPOST_E2E_JAR     the mod, by default the one in mod/neoforge-1.21.1/build/libs
-//   WAYPOST_E2E_PORT    for the mod, by default 8765. Two servers need two to run at once
+//   MAINFO_E2E_SERVER  folder of an installed NeoForge 21.1.172 server with online-mode=false.
+//                       Its Mainfo data and player lists are deleted at every run.
+//   MAINFO_E2E_JAVA    java of a Java 21
+//   MAINFO_E2E_JAR     the mod, by default the one in mod/neoforge-1.21.1/build/libs
+//   MAINFO_E2E_PORT    for the mod, by default 8765. Two servers need two to run at once
 //
 // With BlueMap in its mods folder the map is tested too. That needs `ip: "127.0.0.1"` in
 // config/bluemap/webserver.conf and rendered maps of the overworld and the nether, and no others.
@@ -26,13 +26,13 @@ import mineflayer from 'mineflayer';
 import * as Q from './quest-book.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const serverDir = required('WAYPOST_E2E_SERVER');
-const java = required('WAYPOST_E2E_JAVA');
-const jar = process.env.WAYPOST_E2E_JAR ?? builtJar('libs');
+const serverDir = required('MAINFO_E2E_SERVER');
+const java = required('MAINFO_E2E_JAVA');
+const jar = process.env.MAINFO_E2E_JAR ?? builtJar('libs');
 const probeJar = builtJar('e2e');
-const HTTP_PORT = Number(process.env.WAYPOST_E2E_PORT ?? 8765);
+const HTTP_PORT = Number(process.env.MAINFO_E2E_PORT ?? 8765);
 const API = `http://127.0.0.1:${HTTP_PORT}`;
-const PUBLIC = 'https://waypost.example';
+const PUBLIC = 'https://mainfo.example';
 
 const at = (...parts) => path.join(serverDir, ...parts);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -80,10 +80,10 @@ if (!/^online-mode=false$/m.test(properties)) {
   process.exit(2);
 }
 const gamePort = Number(/^server-port=(\d+)$/m.exec(properties)?.[1] ?? 25565);
-const installed = at('mods', 'waypost-e2e.jar');
-const installedProbe = at('mods', 'waypost-e2e-probe.jar');
+const installed = at('mods', 'mainfo-e2e.jar');
+const installedProbe = at('mods', 'mainfo-e2e-probe.jar');
 const others = fs.existsSync(at('mods'))
-  ? fs.readdirSync(at('mods')).filter((n) => n.endsWith('.jar') && !n.startsWith('waypost-e2e'))
+  ? fs.readdirSync(at('mods')).filter((n) => n.endsWith('.jar') && !n.startsWith('mainfo-e2e'))
   : [];
 if (others.length) console.log(`note: other mods are installed: ${others.join(', ')}`);
 
@@ -204,8 +204,8 @@ const tokens = [];
 
 async function pair(name) {
   clear();
-  await say(name, '/waypost pair');
-  const link = texts(bots[name]).join('\n').match(/https:\/\/waypost\.example\/pair\/[A-Za-z0-9_-]+/)?.[0];
+  await say(name, '/mainfo pair');
+  const link = texts(bots[name]).join('\n').match(/https:\/\/mainfo\.example\/pair\/[A-Za-z0-9_-]+/)?.[0];
   if (!link) throw new Error(`${name} got no pairing link: ${JSON.stringify(texts(bots[name]))}`);
   links.push(link);
   check(`the link of ${name} can be clicked`, containing(bots[name], '/pair/').some((m) => JSON.stringify(m.json).includes('open_url')),
@@ -262,16 +262,16 @@ function filesContaining(folder, needle) {
 
 // ---- preparation ----
 
-const config = at('config', 'waypost.properties');
+const config = at('config', 'mainfo.properties');
 
 // A selector condition that is decided anew every time the game reads the selector.
 const world = /^level-name=(.+?)\r?$/m.exec(properties)?.[1] ?? 'world';
-const datapack = at(world, 'datapacks', 'waypost-e2e');
+const datapack = at(world, 'datapacks', 'mainfo-e2e');
 
 function installDatapack() {
-  fs.mkdirSync(path.join(datapack, 'data', 'wp', 'predicate'), { recursive: true });
-  fs.writeFileSync(path.join(datapack, 'pack.mcmeta'), JSON.stringify({ pack: { pack_format: 48, description: 'Waypost e2e' } }));
-  fs.writeFileSync(path.join(datapack, 'data', 'wp', 'predicate', 'coin.json'), JSON.stringify({ condition: 'minecraft:random_chance', chance: 0.5 }));
+  fs.mkdirSync(path.join(datapack, 'data', 'mf', 'predicate'), { recursive: true });
+  fs.writeFileSync(path.join(datapack, 'pack.mcmeta'), JSON.stringify({ pack: { pack_format: 48, description: 'Mainfo e2e' } }));
+  fs.writeFileSync(path.join(datapack, 'data', 'mf', 'predicate', 'coin.json'), JSON.stringify({ condition: 'minecraft:random_chance', chance: 0.5 }));
 }
 
 function blueMapUrl() {
@@ -281,7 +281,7 @@ function blueMapUrl() {
 }
 
 function prepare() {
-  fs.rmSync(at('waypost'), { recursive: true, force: true });
+  fs.rmSync(at('mainfo'), { recursive: true, force: true });
   for (const list of ['ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json']) {
     fs.writeFileSync(at(list), '[]\n');
   }
@@ -305,9 +305,9 @@ async function portTaken() {
     await join('BotA');
     check('players still join', true);
     clear();
-    await say('BotA', '/waypost pair');
-    check('/waypost pair says that it does not work', containing(bots.BotA, 'Waypost is not running').length === 1, texts(bots.BotA));
-    check('the log says why', /Waypost is off[\s\S]*BindException/.test(log));
+    await say('BotA', '/mainfo pair');
+    check('/mainfo pair says that it does not work', containing(bots.BotA, 'Mainfo is not running').length === 1, texts(bots.BotA));
+    check('the log says why', /Mainfo is off[\s\S]*BindException/.test(log));
     await say('BotA', 'still playing');
     await console_('kill BotA');
     check('the game goes on', !/Exception in server tick|Exception caught during firing event/.test(log));
@@ -448,20 +448,20 @@ async function main() {
     .some((n) => containing(bots[n], 'random-secret-').length > 0));
   for (const prefix of ['random-secret-', 'sorted-secret-']) {
     const stored_ = JSON.stringify([await history(a), await history(c)]);
-    check(`no phone sees ${prefix}*`, !stored_.includes(prefix) && filesContaining(at('waypost'), prefix).length === 0);
+    check(`no phone sees ${prefix}*`, !stored_.includes(prefix) && filesContaining(at('mainfo'), prefix).length === 0);
   }
 
   // So does a condition from a datapack, without the selector sorting at random.
   await console_('op BotA');
   clear();
   for (let i = 0; i < 20; i++) {
-    await say('BotA', `/msg @a[predicate=wp:coin,name=!BotA] chance-secret-${i}`, 150);
+    await say('BotA', `/msg @a[predicate=mf:coin,name=!BotA] chance-secret-${i}`, 150);
   }
   await sleep(1500);
   const lucky = containing(bots.BotB, 'chance-secret-').length;
   check('the condition picks some messages for a player and not others', lucky > 0 && lucky < 20, lucky);
   check('no phone sees chance-secret-*', !JSON.stringify([await history(a), await history(c)]).includes('chance-secret-')
-    && filesContaining(at('waypost'), 'chance-secret-').length === 0);
+    && filesContaining(at('mainfo'), 'chance-secret-').length === 0);
 
   // A selector inside the message is resolved anew too, so the phone gets what was typed.
   clear();
@@ -523,11 +523,11 @@ async function main() {
 
   // ---- commands, in the language of the client ----
   clear();
-  await say('BotC', '/waypost devices');
+  await say('BotC', '/mainfo devices');
   check('a Chinese client is answered in Chinese', containing(bots.BotC, '配對的裝置').length === 1, texts(bots.BotC));
   const idOfC = texts(bots.BotC).join('\n').match(/^([0-9a-f]{8}) /m)?.[1];
   clear();
-  await say('BotB', `/waypost devices revoke ${idOfC}`);
+  await say('BotB', `/mainfo devices revoke ${idOfC}`);
   check('nobody can remove the device of another player', containing(bots.BotB, 'no device with that id').length === 1
     && (await call(c, 'GET', '/api/v1/status')).status === 200, texts(bots.BotB));
 
@@ -554,7 +554,7 @@ async function main() {
   const followC = follow(c);
   await followC.ready;
   clear();
-  await say('BotC', `/waypost devices revoke ${idOfC}`);
+  await say('BotC', `/mainfo devices revoke ${idOfC}`);
   check('a player removes their device', containing(bots.BotC, '已撤銷').length === 1, texts(bots.BotC));
   check('a removed device gets 401', (await call(c, 'GET', '/api/v1/status')).status === 401);
   await until(() => followC.closed, 'the stream of the removed device to close', 16000).catch(() => {});
@@ -565,31 +565,31 @@ async function main() {
   // A folder where the temporary file goes makes saving fail.
   const b = await pair('BotB');
   clear();
-  await say('BotB', '/waypost devices');
+  await say('BotB', '/mainfo devices');
   const idOfB = texts(bots.BotB).join('\n').match(/^([0-9a-f]{8}) /m)?.[1];
-  fs.mkdirSync(at('waypost', 'devices.json.tmp'));
+  fs.mkdirSync(at('mainfo', 'devices.json.tmp'));
   clear();
-  await say('BotB', `/waypost devices revoke ${idOfB}`);
+  await say('BotB', `/mainfo devices revoke ${idOfB}`);
   check('a removal that cannot be saved says that the device comes back',
     containing(bots.BotB, 'comes back after a restart').length === 1, texts(bots.BotB));
   check('that device is refused right away', (await call(b, 'GET', '/api/v1/status')).status === 401);
-  fs.rmdirSync(at('waypost', 'devices.json.tmp'));
+  fs.rmdirSync(at('mainfo', 'devices.json.tmp'));
 
   // ---- names that changed ----
   // Offline mode ties the UUID to the name, so a rename is made by changing the stored name.
   for (const name of Object.keys(bots)) await leave(name);
   await stopServer();
-  const stored = () => JSON.parse(fs.readFileSync(at('waypost', 'devices.json'), 'utf8'));
-  const events = fs.readdirSync(at('waypost', 'events'));
+  const stored = () => JSON.parse(fs.readFileSync(at('mainfo', 'devices.json'), 'utf8'));
+  const events = fs.readdirSync(at('mainfo', 'events'));
   check('the stop of the server is on the timeline', events.filter((n) => n.startsWith('events-'))
-    .some((n) => fs.readFileSync(at('waypost', 'events', n), 'utf8').includes('"server_stop"')), events);
+    .some((n) => fs.readFileSync(at('mainfo', 'events', n), 'utf8').includes('"server_stop"')), events);
   for (const text of ['unpaired-secret-1', 'unpaired-secret-2', 'lost-secret', 'console-secret']) {
-    check(`${text} is nowhere in the data folder`, filesContaining(at('waypost'), text).length === 0, filesContaining(at('waypost'), text));
+    check(`${text} is nowhere in the data folder`, filesContaining(at('mainfo'), text).length === 0, filesContaining(at('mainfo'), text));
   }
   const rewrite = (name) => {
     const data = stored();
     data.players.find((p) => p.name === 'BotA' || p.name === 'OldName' || p.name === 'BotC').name = name;
-    fs.writeFileSync(at('waypost', 'devices.json'), JSON.stringify(data));
+    fs.writeFileSync(at('mainfo', 'devices.json'), JSON.stringify(data));
   };
 
   rewrite('OldName');
@@ -598,8 +598,8 @@ async function main() {
   await join('BotA');
   check('a login updates the name of a paired player', stored().players.some((p) => p.name === 'BotA'), stored().players);
   clear();
-  await say('BotA', '/waypost pair');
-  check('without a public address /waypost pair says what to set', containing(bots.BotA, 'public-url').length === 1
+  await say('BotA', '/mainfo pair');
+  check('without a public address /mainfo pair says what to set', containing(bots.BotA, 'public-url').length === 1
     && containing(bots.BotA, '/pair/').length === 0, texts(bots.BotA));
   await leave('BotA');
   await stopServer();
@@ -648,7 +648,7 @@ async function map(token) {
   const session = await call(token, 'POST', '/api/v1/map/session');
   check('the app gets a cookie for the map', session.status === 200 && session.body.cookie.length === 43, session.status);
   tokens.push(session.body.cookie);
-  const open = (route, cookie = session.body.cookie) => fetch(API + route, { headers: cookie ? { cookie: `waypost_map=${cookie}` } : {} });
+  const open = (route, cookie = session.body.cookie) => fetch(API + route, { headers: cookie ? { cookie: `mainfo_map=${cookie}` } : {} });
   check('the map needs the cookie', (await open('/map/', null)).status === 401 && (await open('/map/', 'x'.repeat(43))).status === 401);
   check('the cookie opens nothing else', (await open('/api/v1/status')).status === 401);
   const page = await open('/map/');
@@ -662,7 +662,7 @@ async function map(token) {
   // Not with fetch, which resolves the dots before it sends the path.
   const outside = await new Promise((done, fail) => {
     http.get({
-      host: '127.0.0.1', port: HTTP_PORT, path: '/map/%2e%2e/%2e%2e/server.properties', headers: { cookie: `waypost_map=${session.body.cookie}` },
+      host: '127.0.0.1', port: HTTP_PORT, path: '/map/%2e%2e/%2e%2e/server.properties', headers: { cookie: `mainfo_map=${session.body.cookie}` },
     }, async (response) => {
       let body = '';
       for await (const part of response) body += part;
@@ -679,8 +679,8 @@ async function notifications(token, other) {
   const bark = net.createServer((socket) => { connections++; socket.destroy(); });
   await new Promise((done, fail) => bark.once('error', fail).listen(0, '127.0.0.1', done));
   try {
-    const url = `https://127.0.0.1:${bark.address().port}/WaypostEndToEndKey`;
-    tokens.push('WaypostEndToEndKey');
+    const url = `https://127.0.0.1:${bark.address().port}/MainfoEndToEndKey`;
+    tokens.push('MainfoEndToEndKey');
     const off = await call(token, 'GET', '/api/v1/push');
     check('notifications start off', off.status === 200 && JSON.stringify(off.body) === '{"methods":["bark"],"kinds":["msg","mention","follow","death","advancement","quest"],"state":"off"}', off);
     const plain = await call(token, 'POST', '/api/v1/push/test', { method: 'bark', url: url.replace('https', 'http'), language: 'en' });
@@ -703,7 +703,7 @@ async function notifications(token, other) {
 
     check('notifications can be turned off', (await call(token, 'DELETE', '/api/v1/push')).status === 204
       && (await call(token, 'GET', '/api/v1/push')).body.state === 'off');
-    check('the address of Bark is deleted', filesContaining(at('waypost'), 'WaypostEndToEndKey').length === 0, filesContaining(at('waypost'), 'WaypostEndToEndKey'));
+    check('the address of Bark is deleted', filesContaining(at('mainfo'), 'MainfoEndToEndKey').length === 0, filesContaining(at('mainfo'), 'MainfoEndToEndKey'));
   } finally {
     bark.close();
   }
@@ -931,7 +931,7 @@ try {
 
   // ---- what the server log may not contain ----
   const everything = allLogs + debugLogs;
-  check('logs/debug.log was read', debugLogs.includes('Waypost listens on'));
+  check('logs/debug.log was read', debugLogs.includes('Mainfo listens on'));
   for (const link of links) check('the pairing link is not in the server log', !everything.includes(link.split('/pair/')[1]));
   check('no token, cookie or address of Bark is in the server log', tokens.length === 6 + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
   const leaked = ['app-secret', 'game-secret', 'tell-secret', 'w-secret', 'to-everyone-selector', 'offline-secret',
@@ -939,8 +939,8 @@ try {
     'cancel-command-secret', 'chance-secret-', 'typed-secret', 'later-secret',
     'quoted-secret-', 'push-secret'].filter((t) => everything.includes(t));
   check('no private message is in the server log', leaked.length === 0, leaked);
-  const errors = allLogs.split('\n').filter((l) => /\/(ERROR|WARN)\] \[Waypost\//.test(l) && !/Waypost is off|Cannot start Waypost|Cannot save that a device was removed/.test(l));
-  check('no other Waypost errors or warnings are logged', errors.length === 0, errors.slice(0, 5));
+  const errors = allLogs.split('\n').filter((l) => /\/(ERROR|WARN)\] \[Mainfo\//.test(l) && !/Mainfo is off|Cannot start Mainfo|Cannot save that a device was removed/.test(l));
+  check('no other Mainfo errors or warnings are logged', errors.length === 0, errors.slice(0, 5));
 } catch (e) {
   failures++;
   console.log('ERROR', e.stack);
@@ -948,12 +948,12 @@ try {
   for (const bot of Object.values(bots)) bot.quit();
   await stopServer();
   // Outside the repository, so that it cannot be committed.
-  fs.writeFileSync(at('waypost-e2e.log'), allLogs);
+  fs.writeFileSync(at('mainfo-e2e.log'), allLogs);
   for (const list of ['ops.json', 'whitelist.json', 'banned-players.json']) fs.writeFileSync(at(list), '[]\n');
   fs.rmSync(installed, { force: true });
   fs.rmSync(installedProbe, { force: true });
   fs.rmSync(datapack, { recursive: true, force: true });
-  fs.rmSync(at('waypost', 'devices.json.tmp'), { recursive: true, force: true });
+  fs.rmSync(at('mainfo', 'devices.json.tmp'), { recursive: true, force: true });
   console.log(failures ? `FAILED ${failures}` : 'ALL PASS');
   process.exit(failures ? 1 : 0);
 }

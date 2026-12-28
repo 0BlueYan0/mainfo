@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// What a map is called in the app. The three of the game have their own words in each language.
 enum MapName: Hashable {

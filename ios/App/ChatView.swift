@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// What a failed bubble says and offers.
 enum BubbleAction: Equatable {

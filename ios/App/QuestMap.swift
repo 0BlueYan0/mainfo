@@ -1,7 +1,7 @@
+import MainfoKit
 import Observation
 import SwiftUI
 import UIKit
-import WaypostKit
 
 /// One chapter of quests, to drag, zoom and tap. It fills its space and is meant to reach under
 /// the bars; `insets` says how much of it they cover.

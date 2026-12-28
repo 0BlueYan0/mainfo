@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 enum AppTab: CaseIterable {
     case home, feed, messages, map, quests

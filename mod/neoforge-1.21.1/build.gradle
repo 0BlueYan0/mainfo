@@ -3,9 +3,9 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.151'
 }
 
-group = 'io.github.blueyan0.waypost'
+group = 'app.ccysoft.mainfo'
 version = mod_version
-base.archivesName = 'waypost-neoforge-1.21.1'
+base.archivesName = 'mainfo-neoforge-1.21.1'
 
 repositories {
     mavenCentral()
@@ -36,7 +36,7 @@ neoForge {
 
 tasks.register('probeJar', Jar) {
     from sourceSets.probe.output
-    archiveBaseName = 'waypost-e2e-probe'
+    archiveBaseName = 'mainfo-e2e-probe'
     destinationDirectory = layout.buildDirectory.dir('e2e')
 }
 
@@ -89,5 +89,5 @@ tasks.named('processResources') {
 tasks.named('test') {
     useJUnitPlatform()
     def sources = file('src/main/java')
-    systemProperty 'waypost.neoforge.sources', sources.path
+    systemProperty 'mainfo.neoforge.sources', sources.path
 }

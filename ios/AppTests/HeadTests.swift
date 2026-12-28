@@ -1,7 +1,7 @@
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// Pictures for the tests of the heads.
 enum HeadFixtures {

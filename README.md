@@ -1,12 +1,12 @@
-# Waypost
+# Mainfo
 
 [繁體中文](README.zh-TW.md)
 
-See what is happening on your modded Minecraft server from your phone, and talk to the people on it. Waypost is a mod for the server and an app for the phone. You host it yourself, and players do not need to install anything in their game.
+See what is happening on your modded Minecraft server from your phone, and talk to the people on it. Mainfo is a mod for the server and an app for the phone. You host it yourself, and players do not need to install anything in their game.
 
 > **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
-Waypost is in development and has no release yet.
+Mainfo is in development and has no release yet.
 
 ## Planned for the first release
 
@@ -26,9 +26,9 @@ The app downloads the heads of players from [MCHeads](https://mc-heads.net), a t
 
 ## Map
 
-Install [BlueMap](https://bluemap.bluecolored.de) on the server and accept its download in `config/bluemap/core.conf`. Waypost finds it at `http://127.0.0.1:8100`. If BlueMap uses another port, set `bluemap-url` in `config/waypost.properties`. Leave it empty (`bluemap-url=`) to turn the map off.
+Install [BlueMap](https://bluemap.bluecolored.de) on the server and accept its download in `config/bluemap/core.conf`. Mainfo finds it at `http://127.0.0.1:8100`. If BlueMap uses another port, set `bluemap-url` in `config/mainfo.properties`. Leave it empty (`bluemap-url=`) to turn the map off.
 
-BlueMap has no login of its own. Set this in `config/bluemap/webserver.conf`, so that the map can only be opened through Waypost:
+BlueMap has no login of its own. Set this in `config/bluemap/webserver.conf`, so that the map can only be opened through Mainfo:
 
 ```conf
 ip: "127.0.0.1"
@@ -42,26 +42,26 @@ The quests work with FTB Quests and FTB Teams on the server, without any setup. 
 
 - Each phone gets the progress of the team of its player, also while nobody is in the game. Quests that the game still hides from the player are not sent to the phone.
 - When somebody finishes a quest, everybody sees it on the timeline, with the name of the player if the server can tell who it was. Quests the game can hide are left out, and when a team finishes many at once only the first 10 appear.
-- A server does not have the pictures and Chinese names of items of Minecraft itself. Without them the app shows the first letter and the English name. To get them, set this in `config/waypost.properties`:
+- A server does not have the pictures and Chinese names of items of Minecraft itself. Without them the app shows the first letter and the English name. To get them, set this in `config/mainfo.properties`:
 
   ```properties
   minecraft-assets=download
   ```
 
-  By writing `download` you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA). Waypost then downloads them from Mojang into `waypost/assets/` on the server, about 30 MB. If BlueMap has downloaded the same game file already, Waypost uses that one.
+  By writing `download` you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA). Mainfo then downloads them from Mojang into `mainfo/assets/` on the server, about 30 MB. If BlueMap has downloaded the same game file already, Mainfo uses that one.
 
 ## What the owner of the server can read
 
-Waypost keeps its data in the folder `waypost/` of the server, as plain text. Whoever can open the files of the server can read the timeline, and also the private messages of which the sender or the receiver has paired a phone. The app shows a private message only to those two. Both are deleted after 30 days, or what `retention-days` in `config/waypost.properties` says.
+Mainfo keeps its data in the folder `mainfo/` of the server, as plain text. Whoever can open the files of the server can read the timeline, and also the private messages of which the sender or the receiver has paired a phone. The app shows a private message only to those two. Both are deleted after 30 days, or what `retention-days` in `config/mainfo.properties` says.
 
 ## Notifications
 
-[Bark](https://bark.day.app) is a free app that shows notifications sent to its own address. In Waypost, open the notifications with the bell in the room to the right of the living room, and follow the steps there.
+[Bark](https://bark.day.app) is a free app that shows notifications sent to its own address. In Mainfo, open the notifications with the bell in the room to the right of the living room, and follow the steps there.
 
 - Notifications are not end-to-end encrypted. Whoever runs the Bark server can read all of it: the name of your server, the names and UUIDs of players, and the text, including private messages. By default that is the public server `api.day.app`.
 - Bark downloads the head shown on a notification from MCHeads, which sees the IP address of the phone.
 - Your own Bark server works too. It needs an `https://` address on the public internet and cannot be in a subfolder: `https://bark.example.com/<key>` works, `https://example.com/bark/<key>` does not. The address must not lead to an IP address of the Minecraft server itself.
-- To stop notifications without the app, run `/waypost devices` in the game and revoke the phone with `/waypost devices revoke <id>`, or reset the key in Bark.
+- To stop notifications without the app, run `/mainfo devices` in the game and revoke the phone with `/mainfo devices revoke <id>`, or reset the key in Bark.
 
 ## Building
 

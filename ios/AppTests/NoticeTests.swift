@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 @MainActor
 final class NoticeTests: XCTestCase {
@@ -950,7 +950,7 @@ final class NoticeTests: XCTestCase {
     func testAChatLinkShowsItsServer() throws {
         let server = FakeServer()
         let store = try store(server)
-        store.follow(link("waypost://chat?s=\(second)&p=\(sam.uuid)"))
+        store.follow(link("mainfo://chat?s=\(second)&p=\(sam.uuid)"))
         XCTAssertEqual(store.model?.server.id, second)
         XCTAssertNil(store.takeLink(for: first), "not for the other server")
         XCTAssertEqual(store.takeLink(for: second), .chat(sam.uuid))
@@ -960,13 +960,13 @@ final class NoticeTests: XCTestCase {
 
     func testAFeedLinkOfTheServerOnScreen() throws {
         let store = try store(FakeServer())
-        store.follow(link("waypost://feed?s=\(first)"))
+        store.follow(link("mainfo://feed?s=\(first)"))
         XCTAssertEqual(store.takeLink(for: first), .feed)
     }
 
     func testALinkOfARemovedServerIsIgnored() throws {
         let store = try store(FakeServer())
-        store.follow(link("waypost://feed?s=\(UUID())"))
+        store.follow(link("mainfo://feed?s=\(UUID())"))
         XCTAssertNil(store.linked)
         XCTAssertEqual(store.model?.server.id, first)
     }
@@ -974,7 +974,7 @@ final class NoticeTests: XCTestCase {
     func testPairingIsNotInterrupted() throws {
         let store = try store(FakeServer())
         store.pairing = PairPrefill()
-        store.follow(link("waypost://chat?s=\(second)&p=\(sam.uuid)"))
+        store.follow(link("mainfo://chat?s=\(second)&p=\(sam.uuid)"))
         XCTAssertNil(store.linked)
         XCTAssertEqual(store.model?.server.id, first)
     }
@@ -982,7 +982,7 @@ final class NoticeTests: XCTestCase {
     func testAPairingLinkOnlyFillsTheForm() throws {
         let server = FakeServer()
         let store = try store(server)
-        store.follow(link("waypost://pair?u=https%3A%2F%2Fa.example&c=ABCD2345"))
+        store.follow(link("mainfo://pair?u=https%3A%2F%2Fa.example&c=ABCD2345"))
         XCTAssertEqual(store.pairing?.code, "ABCD2345")
         XCTAssertTrue(server.requests.isEmpty)
     }
@@ -1021,7 +1021,7 @@ final class NoticeTests: XCTestCase {
         let model = try XCTUnwrap(store.notice)
         await model.load()
         let visit = model.visit
-        store.follow(link("waypost://feed?s=\(first)"))
+        store.follow(link("mainfo://feed?s=\(first)"))
         model.follow([sam], since: visit)
         await model.saved()
         XCTAssertTrue(server.requests("PUT", "push").isEmpty)

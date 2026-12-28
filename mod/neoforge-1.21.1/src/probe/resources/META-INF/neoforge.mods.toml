@@ -3,6 +3,6 @@ loaderVersion="[4,)"
 license="MIT"
 
 [[mods]]
-modId="waypostprobe"
+modId="mainfoprobe"
 version="1"
-displayName="Waypost end to end probe"
+displayName="Mainfo end to end probe"

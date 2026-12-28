@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 /// What the notification page shows.
 enum NoticePage: Equatable {

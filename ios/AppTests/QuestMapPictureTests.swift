@@ -1,8 +1,8 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// Draws the map into the screenshots of a test run, with the cameras of the design's states.
 /// The scroll view around it cannot be drawn this way, so the drawing is called directly.

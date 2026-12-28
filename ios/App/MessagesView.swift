@@ -1,5 +1,5 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// Those in the game and those with a private conversation.
 struct MessagesView: View {

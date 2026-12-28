@@ -1,5 +1,5 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// The words of an event that come from the game.
 enum EventWords {

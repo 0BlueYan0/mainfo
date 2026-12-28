@@ -1,7 +1,7 @@
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 extension XCTestCase {
     /// Runs `call` while the server holds its requests, checks how many of one kind went out, and

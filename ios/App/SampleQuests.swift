@@ -1,6 +1,6 @@
 #if DEBUG
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// The quests of `-sample -design`: a book made up to have every state of the design.
 enum SampleQuests {

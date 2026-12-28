@@ -31,8 +31,8 @@ struct Revocation: Codable, Identifiable, Sendable, CustomStringConvertible,
 }
 
 struct KeychainTokenStore: TokenStore {
-    var service = "io.github.0blueyan0.waypost.token"
-    var revocationService = "io.github.0blueyan0.waypost.revoke"
+    var service = "app.ccysoft.mainfo.token"
+    var revocationService = "app.ccysoft.mainfo.revoke"
 
     func token(for server: UUID) -> String? {
         var query = item(server)

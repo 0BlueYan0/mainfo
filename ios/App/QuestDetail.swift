@@ -1,6 +1,6 @@
 #if canImport(SwiftUI)
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// What one quest says: what is missing, what to do, the rewards and the text, in the order of the
 /// game. Nothing in it changes the game.

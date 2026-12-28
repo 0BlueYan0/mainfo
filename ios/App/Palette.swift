@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// A color of the design, kept as numbers so lights-out can dim it and tests can compare it.
 struct Paint: Hashable, Sendable {

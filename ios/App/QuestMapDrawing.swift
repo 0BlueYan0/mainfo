@@ -1,6 +1,6 @@
+import MainfoKit
 import SwiftUI
 import UIKit
-import WaypostKit
 
 // How the chapter and one quest look. Plain Core Graphics, so that the scroll view, the small
 // pictures and the screenshot tests draw the same.

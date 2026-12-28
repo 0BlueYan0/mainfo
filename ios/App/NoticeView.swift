@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 #if canImport(SwiftUI)
 import SwiftUI

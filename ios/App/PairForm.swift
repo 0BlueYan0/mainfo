@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 /// What the pairing form starts with.
 struct PairPrefill: Identifiable {
@@ -25,7 +25,7 @@ enum PairInput {
         var address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !address.contains("://") { address = "https://" + address }
         var link = URLComponents()
-        link.scheme = "waypost"
+        link.scheme = "mainfo"
         link.host = "pair"
         link.queryItems = [URLQueryItem(name: "u", value: address), URLQueryItem(name: "c", value: code)]
         return link.url.flatMap(PairLink.parse)
@@ -44,7 +44,7 @@ enum PairInput {
     static func read(_ text: String, alone: Bool = false) -> PairText {
         let bytes = Array(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
         let lowercased = bytes.map { (0x41...0x5A).contains($0) ? $0 + 0x20 : $0 }
-        guard let start = lowercased.firstRange(of: Array("waypost:".utf8))?.lowerBound,
+        guard let start = lowercased.firstRange(of: Array("mainfo:".utf8))?.lowerBound,
             start == 0 || !alone
         else { return .other }
         let link = String(decoding: bytes[start...], as: UTF8.self)

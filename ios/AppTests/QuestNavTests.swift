@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 final class QuestNavTests: XCTestCase {
     /// On the list with some of it opened, as someone left it.

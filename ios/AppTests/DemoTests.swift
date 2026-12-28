@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// What the real heads would ask of mc-heads.net.
 private final class AskedSite: @unchecked Sendable {

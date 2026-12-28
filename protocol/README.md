@@ -1,4 +1,4 @@
-# Waypost protocol, version 1
+# Mainfo protocol, version 1
 
 How the phone apps talk to the server mod. `samples/` has one file for every message. The tests of the mod and of each app read those files, so a change here has to keep all of them working.
 
@@ -16,7 +16,7 @@ Everything is JSON in UTF-8 over HTTPS. Paths start with `/api/v1`, except the p
 | `GET /api/v1/skins` | optional `If-None-Match` header | `200` `skins-response` with an `ETag` header, or `304` |
 | `GET /api/v1/map` | | `200` `map-response` |
 | `POST /api/v1/map/session` | | `200` `map-session-response` |
-| `GET /map/...` | the cookie `waypost_map` | the web map, see below |
+| `GET /map/...` | the cookie `mainfo_map` | the web map, see below |
 | `GET /api/v1/quests?lang=<language>` | optional `If-None-Match` header | `200` `quests-response` with an `ETag` header, or `304` |
 | `GET /api/v1/quests/chapter/<id>?lang=<language>` | optional `If-None-Match` header | `200` `quest-chapter-response` with an `ETag` header, or `304` |
 | `GET /api/v1/quests/state?lang=<language>` | optional `If-None-Match` header | `200` `quest-state-response` with an `ETag` header, or `304` |
@@ -41,7 +41,7 @@ Everything is JSON in UTF-8 over HTTPS. Paths start with `/api/v1`, except the p
 
 A device keeps its token, and its notifications, until it is revoked. Apps therefore send `DELETE /api/v1/device` for a token they replace or drop, and try again later if that fails. When the address of the server has changed since, they can revoke the old token with the new one: `device/revoke` takes the SHA-256 of the old token in lowercase hex. The token itself must not be sent there, because the new address could be another machine that only claims the same `server.id`.
 
-The QR code contains `waypost://pair?u=<public address>&c=<code>`, with the address percent-encoded. A code has 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, works once and expires after 5 minutes. Case, spaces and hyphens in a typed code are ignored.
+The QR code contains `mainfo://pair?u=<public address>&c=<code>`, with the address percent-encoded. A code has 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, works once and expires after 5 minutes. Case, spaces and hyphens in a typed code are ignored.
 
 ## Events
 
@@ -89,7 +89,7 @@ The map is the website of BlueMap on the same server, which the mod passes on un
 
 `maps` lists the maps in the order of BlueMap, with the names its owner gave them. `players` has everyone BlueMap shows, `map` is the map they are on. A player who is online but not in it is hidden, or in a world without a map. BlueMap does not say which.
 
-`/map/` takes a cookie instead of the token, because a web page cannot add the token to everything it loads. `map/session` makes one. Set it as `waypost_map` for the host of the public address, with the path `/map/` after the path of that address, `Secure`, `HttpOnly` and `SameSite=Strict`. It lasts `maxAge` seconds and opens nothing but the map. Without a valid cookie the answer is `401`: ask for another one. Only `GET` and `HEAD` are answered.
+`/map/` takes a cookie instead of the token, because a web page cannot add the token to everything it loads. `map/session` makes one. Set it as `mainfo_map` for the host of the public address, with the path `/map/` after the path of that address, `Secure`, `HttpOnly` and `SameSite=Strict`. It lasts `maxAge` seconds and opens nothing but the map. Without a valid cookie the answer is `401`: ask for another one. Only `GET` and `HEAD` are answered.
 
 A `404` with `no_map`, or with `not_found` from a mod that is too old, means that there is no map.
 
@@ -140,7 +140,7 @@ The settings belong to one device. `methods` are the ways this server can send, 
 
 Nothing is sent while the player is in the game. `language` is `zh-Hant` or `en`. The text of the message is part of the notification, so the notification service can read it.
 
-Tapping a notification opens `waypost://chat?s=<server id>&p=<uuid of the other player>` or `waypost://feed?s=<server id>`. Any web page can make such a link, so apps may only show something for it, never send.
+Tapping a notification opens `mainfo://chat?s=<server id>&p=<uuid of the other player>` or `mainfo://feed?s=<server id>`. Any web page can make such a link, so apps may only show something for it, never send.
 
 ## Game text
 

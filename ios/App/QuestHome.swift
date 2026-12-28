@@ -1,6 +1,6 @@
 #if canImport(SwiftUI)
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// What can be done now: what is half done, the rewards to claim and what can be started.
 struct QuestHome: View {

@@ -1,5 +1,5 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// Who is in the game, on a sheet from the bottom.
 struct PlayersSheet: View {

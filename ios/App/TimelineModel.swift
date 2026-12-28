@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 enum LinkState: Equatable {
     case connecting, online, offline, needsPairing, notAllowed

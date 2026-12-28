@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
+import MainfoKit
 import UIKit
-import WaypostKit
 
 /// `-sample`: the app on the files in `protocol/samples`, with no network. Also `-pair` for no
 /// server yet, `-offline`, `-long` for a history to scroll through and `-live` for an event

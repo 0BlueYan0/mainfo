@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// Makes the transport for one connection. The closure says whether its stream is up.
 typealias TransportFactory =

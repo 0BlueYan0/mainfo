@@ -1,11 +1,11 @@
 import Security
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 final class KeychainTests: XCTestCase {
     private let store = KeychainTokenStore(
-        service: "waypost.test", revocationService: "waypost.test.revoke")
+        service: "mainfo.test", revocationService: "mainfo.test.revoke")
     private let server = UUID()
 
     override func tearDown() {
@@ -59,7 +59,7 @@ final class KeychainTests: XCTestCase {
         try store.set("again", for: server)
         try store.keep(
             Revocation(id: server, server: server, token: "two", address: Fixtures.base, since: Date()))
-        for service in ["waypost.test", "waypost.test.revoke"] {
+        for service in ["mainfo.test", "mainfo.test.revoke"] {
             let query: [CFString: Any] = [
                 kSecClass: kSecClassGenericPassword, kSecAttrService: service,
                 kSecAttrAccount: server.uuidString, kSecReturnAttributes: true,

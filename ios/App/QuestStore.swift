@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Synchronization
-import WaypostKit
 
 /// An answer as it is kept: what it says, the `ETag` it can be asked for again with, and for the
 /// book and the chapters the `book` tag of the state it was last confirmed under.

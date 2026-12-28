@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
 }
 
-group = 'io.github.blueyan0.waypost'
+group = 'app.ccysoft.mainfo'
 version = mod_version
 
 repositories {
@@ -36,7 +36,7 @@ dependencies {
 // The same file the apps read, not a copy of it.
 tasks.named('processResources') {
     from(rootProject.file('protocol/game-text.zh-Hant.json')) {
-        into 'waypost'
+        into 'mainfo'
     }
 }
 
@@ -53,6 +53,6 @@ tasks.named('test') {
     def samples = rootProject.file('protocol/samples')
     def sources = file('src/main/java')
     inputs.dir(samples)
-    systemProperty 'waypost.samples', samples.path
-    systemProperty 'waypost.sources', sources.path
+    systemProperty 'mainfo.samples', samples.path
+    systemProperty 'mainfo.sources', sources.path
 }

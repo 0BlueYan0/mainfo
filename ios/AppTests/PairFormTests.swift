@@ -1,10 +1,10 @@
 #if canImport(SwiftUI)
 import SwiftUI
 #endif
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// Sleeps that last until the test ends them. Being cancelled does not end one: a real one can also
 /// be over just before it is cancelled.
@@ -37,7 +37,7 @@ final class PairFormTests: XCTestCase {
     private let sleeps = TestSleeps()
     private var folder: URL!
 
-    private let link = "waypost://pair?u=https%3A%2F%2Fa.example&c=ABCD2345"
+    private let link = "mainfo://pair?u=https%3A%2F%2Fa.example&c=ABCD2345"
 
     override func setUp() async throws {
         folder = temporaryFolder()
@@ -184,13 +184,13 @@ final class PairFormTests: XCTestCase {
         form.type(code: "ZZ\(link)")
         XCTAssertEqual(form.address, "https://a.example")
         XCTAssertEqual(form.code, "ABCD2345")
-        form.type(code: "waypost://pair?u=http%3A%2F%2Fa.example&c=WXYZ6789")
+        form.type(code: "mainfo://pair?u=http%3A%2F%2Fa.example&c=WXYZ6789")
         XCTAssertEqual(form.code, "ABCD2345")
     }
 
     /// `URL(string:)` cannot read these at all, which once sent `paste` and `type` in circles.
-    func testAWaypostTextThatIsNoLinkChangesNothing() {
-        for text in ["waypost://pair:abc", "waypost://["] {
+    func testAMainfoTextThatIsNoLinkChangesNothing() {
+        for text in ["mainfo://pair:abc", "mainfo://["] {
             let form = form(address: "a.example", code: "AB")
             form.paste(text)
             form.type(code: text)
@@ -203,17 +203,17 @@ final class PairFormTests: XCTestCase {
 
     /// Two ways to compare text disagree about these, which also sent `paste` and `type` in circles.
     func testATextThatOnlyResemblesALinkEnds() {
-        // The long s is another letter, so this is no link but any other text.
+        // The dotless i is another letter, but its capital is I. So this is no link but any other text.
         for enter in [{ $0.paste($1) }, { $0.type(code: $1) }] as [(PairForm, String) -> Void] {
             let form = form(address: "a.example", code: "AB")
-            enter(form, "waypo\u{17F}t:ABC")
+            enter(form, "ma\u{131}nfo:ABC")
             XCTAssertEqual(form.address, "a.example")
-            XCTAssertEqual(form.code, "WAYPTABC")
+            XCTAssertEqual(form.code, "MANFABC")
         }
         // The combining mark belongs to the colon on the screen, but it is a link that is broken.
         for enter in [{ $0.paste($1) }, { $0.type(code: $1) }] as [(PairForm, String) -> Void] {
             let form = form(address: "a.example", code: "AB")
-            enter(form, "waypost:\u{903}ABC")
+            enter(form, "mainfo:\u{903}ABC")
             XCTAssertEqual(form.address, "a.example")
             XCTAssertEqual(form.code, "AB")
         }
@@ -227,7 +227,7 @@ final class PairFormTests: XCTestCase {
             return Int((state >> 33) % UInt64(limit))
         }
         let pieces = [
-            "waypost:", "WayPost:", "waypo\u{17F}t:", "waypost", ":", "//pair?u=", "&c=", link,
+            "mainfo:", "MainFo:", "ma\u{131}nfo:", "mainfo", ":", "//pair?u=", "&c=", link,
             "https://a.example", "ABCD2345", "\u{903}", "\u{301}", "\u{200D}", "%", "[", " ", "\n",
         ]
         let allowed = Set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
@@ -281,7 +281,7 @@ final class PairFormTests: XCTestCase {
         XCTAssertEqual(form.address, "a.example")
         XCTAssertEqual(form.code, "WXYZ6789")
         XCTAssertNil(form.shown)
-        for nothing in [nil, "", "- 01", "waypost://pair?u=http%3A%2F%2Fa.example&c=ABCD2345"] {
+        for nothing in [nil, "", "- 01", "mainfo://pair?u=http%3A%2F%2Fa.example&c=ABCD2345"] {
             form.paste(nothing)
             XCTAssertEqual(form.code, "WXYZ6789")
             XCTAssertEqual(form.address, "a.example")
@@ -376,7 +376,7 @@ final class PairFormTests: XCTestCase {
         let first = form(store, address: "a.example", code: "ABCD2345")
         await first.submit()
         first.show(.scan)
-        await first.scanned("waypost://pair?u=https%3A%2F%2Fa.example&c=WXYZ6789")
+        await first.scanned("mainfo://pair?u=https%3A%2F%2Fa.example&c=WXYZ6789")
         XCTAssertEqual(first.code, "WXYZ6789")
         XCTAssertEqual(sent, 1)
         first.dismiss()
@@ -573,7 +573,7 @@ final class PairFormTests: XCTestCase {
         XCTAssertTrue(form.showsScanAction)
         var refused = false
         let second = Task {
-            await form.scanned("waypost://pair?u=https%3A%2F%2Fb.example&c=WXYZ6789")
+            await form.scanned("mainfo://pair?u=https%3A%2F%2Fb.example&c=WXYZ6789")
             refused = true
         }
         form.show(.code)

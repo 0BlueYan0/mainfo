@@ -1,6 +1,6 @@
 #if canImport(SwiftUI)
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// Every chapter in the groups and the order of the game.
 struct QuestChapters: View {

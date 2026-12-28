@@ -1,13 +1,13 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 import XCTest
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 
-@testable import Waypost
+@testable import Mainfo
 
 // MARK: - Names
 
@@ -76,21 +76,21 @@ final class MapNamesTests: XCTestCase {
 // MARK: - What the web page is told and tells
 
 final class MapAddressTests: XCTestCase {
-    private let address = MapAddress(URL(string: "https://mons.example.com:8443/waypost/map/")!)
+    private let address = MapAddress(URL(string: "https://mons.example.com:8443/mainfo/map/")!)
 
     private func allows(_ url: String) -> Bool { address.allows(URL(string: url)!) }
 
     func testOnlyTheMapOfThisServerOpens() {
-        XCTAssertTrue(allows("https://mons.example.com:8443/waypost/map/"))
-        XCTAssertTrue(allows("https://MONS.example.com:8443/waypost/map/#world"))
-        XCTAssertTrue(allows("https://mons.example.com:8443/waypost/map/index.html?x=1"))
+        XCTAssertTrue(allows("https://mons.example.com:8443/mainfo/map/"))
+        XCTAssertTrue(allows("https://MONS.example.com:8443/mainfo/map/#world"))
+        XCTAssertTrue(allows("https://mons.example.com:8443/mainfo/map/index.html?x=1"))
         for url in [
-            "https://example.org/waypost/map/", "http://mons.example.com:8443/waypost/map/",
-            "https://mons.example.com/waypost/map/", "https://mons.example.com:8443/waypost/api/v1/status",
-            "https://mons.example.com:8443/waypost/map/../api/v1/status",
-            "https://mons.example.com:8443/waypost/map/%2e%2e/api", "https://mons.example.com:8443/waypost/mapx/",
-            "https://mons.example.com.evil.test:8443/waypost/map/", "tel:123", "about:blank",
-            "https://user@mons.example.com:8443/waypost/map/",
+            "https://example.org/mainfo/map/", "http://mons.example.com:8443/mainfo/map/",
+            "https://mons.example.com/mainfo/map/", "https://mons.example.com:8443/mainfo/api/v1/status",
+            "https://mons.example.com:8443/mainfo/map/../api/v1/status",
+            "https://mons.example.com:8443/mainfo/map/%2e%2e/api", "https://mons.example.com:8443/mainfo/mapx/",
+            "https://mons.example.com.evil.test:8443/mainfo/map/", "tel:123", "about:blank",
+            "https://user@mons.example.com:8443/mainfo/map/",
         ] {
             XCTAssertFalse(allows(url), url)
         }
@@ -104,7 +104,7 @@ final class MapAddressTests: XCTestCase {
     func testTheCookieIsForTheMapOfThisServerAlone() {
         XCTAssertEqual(
             address.setCookie("q83vEjRWeJA_-", maxAge: 3600),
-            "waypost_map=q83vEjRWeJA_-; Path=/waypost/map/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict")
+            "mainfo_map=q83vEjRWeJA_-; Path=/mainfo/map/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict")
     }
 
     func testAValueThatCouldAddToTheCookieIsRefused() {
@@ -116,15 +116,15 @@ final class MapAddressTests: XCTestCase {
     func testTheStartAddressNamesTheMapAndThePlace() {
         XCTAssertEqual(
             address.start(map: "world_the_end", at: MapPoint(x: 5.5, y: 64, z: -9)).absoluteString,
-            "https://mons.example.com:8443/waypost/map/#world_the_end:5.5:64.0:-9.0:250:0:0:0:0:perspective")
+            "https://mons.example.com:8443/mainfo/map/#world_the_end:5.5:64.0:-9.0:250:0:0:0:0:perspective")
         XCTAssertEqual(
             address.start(map: "world", at: nil).absoluteString,
-            "https://mons.example.com:8443/waypost/map/#world")
+            "https://mons.example.com:8443/mainfo/map/#world")
     }
 
     func testAnOddMapIdStaysInTheFragment() {
         let url = address.start(map: "a\"</script>:b", at: nil)
-        XCTAssertTrue(url.absoluteString.hasSuffix("/waypost/map/#a%22%3C%2Fscript%3E%3Ab"), url.absoluteString)
+        XCTAssertTrue(url.absoluteString.hasSuffix("/mainfo/map/#a%22%3C%2Fscript%3E%3Ab"), url.absoluteString)
         XCTAssertTrue(address.allows(url))
     }
 }
@@ -666,12 +666,12 @@ final class MapModelTests: XCTestCase {
 
     func testTheCookieIsRenewedBeforeItRunsOut() async {
         let model = await opened(model())
-        XCTAssertEqual(web.opened[0].cookie.hasPrefix("waypost_map=cookie1; Path=/map/; Max-Age=3600"), true)
+        XCTAssertEqual(web.opened[0].cookie.hasPrefix("mainfo_map=cookie1; Path=/map/; Max-Age=3600"), true)
         await pass(3539, model)
         XCTAssertEqual(web.renewed, [])
         await pass(1, model)
         XCTAssertEqual(web.renewed.count, 1)
-        XCTAssertTrue(web.renewed[0].hasPrefix("waypost_map=cookie2;"))
+        XCTAssertTrue(web.renewed[0].hasPrefix("mainfo_map=cookie2;"))
         XCTAssertEqual(web.opened.count, 1)
     }
 
@@ -681,7 +681,7 @@ final class MapModelTests: XCTestCase {
         XCTAssertEqual(model.status, .loading)
         await model.tick()
         XCTAssertEqual(web.opened.count, 2)
-        XCTAssertTrue(web.opened[1].cookie.hasPrefix("waypost_map=cookie2;"))
+        XCTAssertTrue(web.opened[1].cookie.hasPrefix("mainfo_map=cookie2;"))
         model.report(.unauthorized)
         XCTAssertEqual(model.status, .failed)
     }

@@ -1,6 +1,6 @@
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 #if canImport(ImageIO)
 import CoreGraphics
 #endif

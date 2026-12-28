@@ -1,7 +1,7 @@
 import Foundation
+import MainfoKit
 import Observation
 import Synchronization
-import WaypostKit
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif

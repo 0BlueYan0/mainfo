@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// The waits between two questions, ended one at a time by the test.
 private final class Ticks: @unchecked Sendable {
@@ -274,10 +274,10 @@ final class QuestModelTests: XCTestCase {
         XCTAssertEqual(model.chapters.flatMap { $0.chapters.map(\.total) }, [2, 0])
     }
 
-    /// Runs only where `WAYPOST_CHAPTERS` names a file with real chapters, which are not ours to
+    /// Runs only where `MAINFO_CHAPTERS` names a file with real chapters, which are not ours to
     /// publish.
     func testTheListsOfRealChapters() async throws {
-        guard let path = ProcessInfo.processInfo.environment["WAYPOST_CHAPTERS"] else {
+        guard let path = ProcessInfo.processInfo.environment["MAINFO_CHAPTERS"] else {
             throw XCTSkip("no real chapters")
         }
         let real = try XCTUnwrap(

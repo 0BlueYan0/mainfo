@@ -52,8 +52,8 @@ const files = {
 	version: 13
 }`,
   'chapter_groups.snbt': `{ chapter_groups: [{ id: "${GROUP}" }] }`,
-  'chapters/waypost_start.snbt': `{
-	filename: "waypost_start"
+  'chapters/mainfo_start.snbt': `{
+	filename: "mainfo_start"
 	group: ""
 	id: "${START}"
 	order_index: 0
@@ -114,8 +114,8 @@ const files = {
 		}
 	]
 }`,
-  'chapters/waypost_workshop.snbt': `{
-	filename: "waypost_workshop"
+  'chapters/mainfo_workshop.snbt': `{
+	filename: "mainfo_workshop"
 	group: "${GROUP}"
 	id: "${WORKSHOP}"
 	order_index: 0
@@ -131,9 +131,9 @@ const files = {
 		y: 0.0d
 	}]
 }`,
-  'chapters/waypost_attic.snbt': `{
+  'chapters/mainfo_attic.snbt': `{
 	always_invisible: true
-	filename: "waypost_attic"
+	filename: "mainfo_attic"
 	group: "${GROUP}"
 	id: "${ATTIC}"
 	order_index: 1
@@ -174,7 +174,7 @@ const files = {
 export function installBook(serverDir, world) {
   const book = path.join(serverDir, 'config', 'ftbquests', 'quests');
   const theirs = ['chapters', 'reward_tables'].map((n) => path.join(book, n))
-    .flatMap((folder) => (fs.existsSync(folder) ? fs.readdirSync(folder) : [])).filter((n) => !n.startsWith('waypost_'));
+    .flatMap((folder) => (fs.existsSync(folder) ? fs.readdirSync(folder) : [])).filter((n) => !n.startsWith('mainfo_'));
   if (theirs.length) throw new Error(`Refusing to replace the quests in ${book}: ${theirs.slice(0, 3).join(', ')}`);
   fs.rmSync(book, { recursive: true, force: true });
   for (const [name, text] of Object.entries(files)) {

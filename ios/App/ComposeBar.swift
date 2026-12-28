@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 enum ComposeRules {
     /// Whether the field of the feed is writing to one person, which turns it dashed.

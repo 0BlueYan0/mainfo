@@ -3,22 +3,22 @@ loaderVersion="[4,)"
 license="MIT"
 
 [[mods]]
-modId="waypost"
+modId="mainfo"
 version="${version}"
-displayName="Waypost"
-displayURL="https://github.com/0BlueYan0/waypost"
+displayName="Mainfo"
+displayURL="https://github.com/0BlueYan0/mainfo"
 description='''
 See what happens on the server from your phone, and chat back. Players do not need to install it.
 '''
 
-[[dependencies.waypost]]
+[[dependencies.mainfo]]
 modId="neoforge"
 type="required"
 versionRange="[${neo},)"
 ordering="NONE"
 side="SERVER"
 
-[[dependencies.waypost]]
+[[dependencies.mainfo]]
 modId="minecraft"
 type="required"
 versionRange="[1.21.1]"

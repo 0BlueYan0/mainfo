@@ -1,8 +1,8 @@
-// What Waypost adds to the web page of BlueMap: it hides the page's own buttons, moves the camera
+// What Mainfo adds to the web page of BlueMap: it hides the page's own buttons, moves the camera
 // for the app and tells the app what happened. The page on the server stays as it is. It has to run
 // in the page's own world, or `window.bluemap` could not be read.
 (() => {
-  const post = (message) => window.webkit?.messageHandlers?.waypost?.postMessage(message);
+  const post = (message) => window.webkit?.messageHandlers?.mainfo?.postMessage(message);
   const style = document.createElement('style');
   // The markers of the players are outside `#app`.
   style.textContent = '#app{display:none!important}';
@@ -33,7 +33,7 @@
     busy += 1;
     queue = queue
       .then(() => (stale() ? undefined : task(stale)))
-      .catch((error) => console.error('waypost', error))
+      .catch((error) => console.error('mainfo', error))
       .finally(() => {
         busy -= 1;
         if (!busy) followed = following();
@@ -43,7 +43,7 @@
 
   const stop = () => controls()?.stopFollowingPlayerMarker?.();
 
-  window.waypost = {
+  window.mainfo = {
     show: (map, x, y, z) => run(async (stale) => {
       stop();
       if (map !== current()) await window.bluemap.switchMap(map);

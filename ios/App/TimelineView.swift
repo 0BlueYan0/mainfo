@@ -1,5 +1,5 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 /// The timeline screen. Named so, because SwiftUI already has a `TimelineView`.
 struct ActivityView: View {

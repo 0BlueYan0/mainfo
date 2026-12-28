@@ -1,5 +1,5 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 
 /// Where someone is in the quests: on the list of what can be done or on the map of a chapter, with
 /// a sheet over either. It outlives the list, which is as it was left on the way back.

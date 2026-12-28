@@ -1,8 +1,8 @@
+import MainfoKit
 import SwiftUI
-import WaypostKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// Draws the scenery into the screenshots of a test run. The app only shows some of it in states
 /// that are hard to reach, and nothing else would notice a shape in the wrong place.

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
+import MainfoKit
 import Observation
-import WaypostKit
 
 struct SavedServer: Codable, Hashable, Identifiable {
     /// `server.id`, which stays the same when the name or address changes.

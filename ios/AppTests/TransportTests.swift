@@ -1,9 +1,9 @@
 import Foundation
+import MainfoKit
 import Network
-import WaypostKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 /// A plain HTTP server on the loopback interface, so that redirects and timeouts are real.
 final class LocalServer: @unchecked Sendable {

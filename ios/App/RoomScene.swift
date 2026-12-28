@@ -21,8 +21,8 @@ enum RoomLayout {
 }
 
 #if canImport(SwiftUI)
+import MainfoKit
 import SwiftUI
-import WaypostKit
 
 // MARK: - Drawing
 

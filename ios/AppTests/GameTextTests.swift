@@ -1,7 +1,7 @@
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 final class GameTextTests: XCTestCase {
     private func death(

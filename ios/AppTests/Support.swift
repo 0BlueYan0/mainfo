@@ -1,8 +1,8 @@
 import Foundation
-import WaypostKit
+import MainfoKit
 import XCTest
 
-@testable import Waypost
+@testable import Mainfo
 
 enum Fixtures {
     static let alex = player("6f1c2f5e-8f0b-4c55-9d1e-2b7a4c0d9e11", "Alex")
