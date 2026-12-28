@@ -13,6 +13,8 @@ import zipfile
 
 APP_ID = "app.ccysoft.mainfo"
 NOTICE_ID = "app.ccysoft.mainfo.notice"
+# Has the keys of the notifications, and is all the extension may read of the app.
+SHARED_GROUP = "app.ccysoft.mainfo.shared"
 # The same names "Package the IPA" of the ios workflow looks for.
 TEST_DATA = re.compile(r"/samples/|stream\.txt|event-[a-z-]+\.json")
 APP_ROOT = re.compile(r"Payload/[^/]+\.app/")
@@ -36,6 +38,11 @@ def manifest_problem(data, owner):
     if "NSPrivacyAccessedAPITypes" not in manifest:
         return f"the PrivacyInfo.xcprivacy of the {owner} has no NSPrivacyAccessedAPITypes"
     return None
+
+
+def groups(entitlements):
+    """The Keychain groups in order, without the prefix of the team."""
+    return [g.partition(".")[2] for g in entitlements.get("keychain-access-groups", [])]
 
 
 def check(ipa, app_entitlements, extension_entitlements, build_number):
@@ -75,13 +82,23 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
             f"aps-environment of the app is {signed.get('aps-environment')!r}, not 'production'")
     if signed.get("get-task-allow"):
         problems.append("get-task-allow of the app is true, so it was signed for development")
+    # The app does not look at how it was signed, only at this.
+    if info.get("MainfoPushEnvironment") != "production":
+        problems.append(
+            f"MainfoPushEnvironment is {info.get('MainfoPushEnvironment')!r}, not 'production'")
+    # Everything the app does not place goes to the first group, the tokens of the servers too.
+    if groups(signed) != [APP_ID, SHARED_GROUP]:
+        problems.append(f"the Keychain groups of the app are {groups(signed)}")
 
     if len(extension_entitlements) < len(extensions):
         problems.append("the entitlements of the extension were not read")
     for path in extension_entitlements:
         with open(path, "rb") as file:
-            if read_plist(file.read()).get("get-task-allow"):
-                problems.append("get-task-allow of the extension is true")
+            signed = read_plist(file.read())
+        if signed.get("get-task-allow"):
+            problems.append("get-task-allow of the extension is true")
+        if groups(signed) != [NOTICE_ID, SHARED_GROUP]:
+            problems.append(f"the Keychain groups of the extension are {groups(signed)}")
 
     for root, owner in ((app, "app"), (notice, "extension")):
         problem = root and manifest_problem(manifests.get(root), owner)

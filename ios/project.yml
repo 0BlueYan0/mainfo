@@ -14,12 +14,15 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_EMIT_LOC_STRINGS: "YES"
+    # `production` in a build that a server can reach through Apple. Empty, the app offers Bark.
+    MAINFO_PUSH_ENVIRONMENT: ""
 targets:
   Mainfo:
     type: application
     platform: iOS
     sources:
       - path: App
+      - path: Notice/NoticeMaker.swift
       # The Chinese of deaths and advancements, shared with the mod. Release builds need it too.
       - path: ../protocol/game-text.zh-Hant.json
         buildPhase: resources
@@ -29,6 +32,17 @@ targets:
         buildPhase: resources
     dependencies:
       - package: MainfoKit
+      - target: MainfoNotice
+    entitlements:
+      path: build/Mainfo.entitlements
+      properties:
+        # Xcode writes `production` when it exports for TestFlight.
+        aps-environment: development
+        com.apple.developer.usernotifications.communication: true
+        # New items go to the first group. The token of a server must not be in a shared one.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo
@@ -44,12 +58,44 @@ targets:
         CFBundleLocalizations: [en, zh-Hant]
         # Only the encryption of the system is used.
         ITSAppUsesNonExemptEncryption: false
+        MainfoPushEnvironment: $(MAINFO_PUSH_ENVIRONMENT)
+        # For the heads on notifications.
+        NSUserActivityTypes: [INSendMessageIntent]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Scans the pairing QR code.
         CFBundleURLTypes:
           - CFBundleURLName: app.ccysoft.mainfo
             CFBundleURLSchemes: [mainfo]
+  # Opens the notifications that come through Apple.
+  MainfoNotice:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Notice
+      - path: App/HeadDownload.swift
+      - path: App/PushKeys.swift
+    dependencies:
+      - package: MainfoKit
+    entitlements:
+      path: build/MainfoNotice.entitlements
+      properties:
+        # Not the group of the app, which has the tokens.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.notice
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo.notice
+    info:
+      path: build/Notice-Info.plist
+      properties:
+        CFBundleDisplayName: Mainfo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NoticeService
   MainfoTests:
     type: bundle.unit-test
     platform: iOS

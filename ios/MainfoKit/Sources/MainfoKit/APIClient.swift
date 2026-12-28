@@ -296,13 +296,33 @@ public struct APIClient: Sendable, CustomStringConvertible, CustomDebugStringCon
     /// Replaces all of the settings. The first call turns notifications on. Without `url` the
     /// server keeps the address it has.
     public func setPush(url: String?, language: String, settings: PushSettings) async throws {
-        let body = PushRequest(url: url, language: language, settings: settings)
+        try await setPush(.bark(url: url), language, settings)
+    }
+
+    /// The same through Apple.
+    public func setPush(apple: AppleAddress?, language: String, settings: PushSettings) async throws {
+        try await setPush(.apple(apple), language, settings)
+    }
+
+    private func setPush(
+        _ way: PushRequest.Way, _ language: String, _ settings: PushSettings
+    ) async throws {
+        let body = PushRequest(way: way, language: language, settings: settings)
         _ = try await perform(send("PUT", "push", body), expecting: 204)
     }
 
     /// Sends one notification, to `url` or to the stored address, and changes nothing.
     public func testPush(url: String?, language: String) async throws {
-        let body = PushRequest(url: url, language: language, settings: nil)
+        try await testPush(.bark(url: url), language)
+    }
+
+    /// The same through Apple.
+    public func testPush(apple: AppleAddress?, language: String) async throws {
+        try await testPush(.apple(apple), language)
+    }
+
+    private func testPush(_ way: PushRequest.Way, _ language: String) async throws {
+        let body = PushRequest(way: way, language: language, settings: nil)
         _ = try await perform(send("POST", "push/test", body), expecting: 204)
     }
 

@@ -1,3 +1,4 @@
+import MainfoKit
 import Security
 import XCTest
 
@@ -6,10 +7,12 @@ import XCTest
 final class KeychainTests: XCTestCase {
     private let store = KeychainTokenStore(
         service: "mainfo.test", revocationService: "mainfo.test.revoke")
+    private let keys = KeychainNoticeKeys(service: "mainfo.test.notice")
     private let server = UUID()
 
     override func tearDown() {
         store.remove(for: server)
+        keys.remove(for: server)
         for left in store.revocations() { store.forget(left.id) }
     }
 
@@ -71,5 +74,53 @@ final class KeychainTests: XCTestCase {
                 attributes[kSecAttrAccessible as String] as? String,
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
         }
+    }
+
+    private func attributes(_ service: String) throws -> [String: Any] {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+            kSecAttrAccount: server.uuidString, kSecReturnAttributes: true,
+        ]
+        var result: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &result), errSecSuccess)
+        return try XCTUnwrap(result as? [String: Any])
+    }
+
+    func testAKeyOfNotificationsIsStoredFoundAndRemoved() throws {
+        let other = UUID()
+        defer { keys.remove(for: other) }
+        let (one, two) = (NoticeKey.make(), NoticeKey.make())
+        XCTAssertNil(keys.key(for: server))
+        XCTAssertNil(keys.find(one.id))
+        try keys.set(NoticeKey.make(), for: server)
+        try keys.set(one, for: server)
+        try keys.set(two, for: other)
+        XCTAssertEqual(keys.key(for: server), one)
+        XCTAssertEqual(keys.find(one.id)?.server, server)
+        XCTAssertEqual(keys.find(two.id)?.server, other)
+        XCTAssertEqual(keys.find(two.id)?.key, two)
+        keys.remove(for: server)
+        XCTAssertNil(keys.key(for: server))
+        XCTAssertNil(keys.find(one.id))
+        XCTAssertEqual(keys.key(for: other), two)
+    }
+
+    /// The extension is only in the shared group, so it can open notifications and nothing else.
+    func testOnlyTheKeysOfNotificationsAreShared() throws {
+        try store.set("one", for: server)
+        try store.keep(
+            Revocation(id: server, server: server, token: "two", address: Fixtures.base, since: Date()))
+        try keys.set(NoticeKey.make(), for: server)
+        for service in ["mainfo.test", "mainfo.test.revoke"] {
+            let group = try XCTUnwrap(attributes(service)["agrp"] as? String)
+            XCTAssertTrue(group.hasSuffix(".app.ccysoft.mainfo"), group)
+        }
+        let shared = try attributes("mainfo.test.notice")
+        let group = try XCTUnwrap(shared["agrp"] as? String)
+        XCTAssertTrue(group.hasSuffix(".app.ccysoft.mainfo.shared"), group)
+        // A notification can come while the phone is locked, but not on another device.
+        XCTAssertEqual(
+            shared[kSecAttrAccessible as String] as? String,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     }
 }

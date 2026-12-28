@@ -94,12 +94,17 @@ final class NoticeModel {
     private let client: APIClient
     private let language: String
     private let now: () -> Date
+    /// `nil` in a build that no server can reach through Apple.
+    let phone: ApplePhone?
+    /// The last answer.
+    @ObservationIgnored private var heard: PushStatus?
 
     init(
         client: APIClient,
         language: String = NoticeModel.language(Bundle.main.preferredLocalizations),
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() }, phone: ApplePhone? = nil
     ) {
+        self.phone = phone
         self.client = client
         self.language = language
         self.now = now
@@ -164,6 +169,7 @@ final class NoticeModel {
         do {
             let status = try await client.push()
             answered = true
+            heard = status
             available = status.methods.contains("bark")
             knowsQuests = status.knowsQuests
             // An answer to a question asked before a change says nothing about what is set now.
@@ -176,6 +182,7 @@ final class NoticeModel {
             if notSaved && failure == nil && endsFlow { finish() }
         } catch APIError.notSupported {
             answered = true
+            heard = nil
             available = false
             knowsQuests = false
         } catch {
@@ -404,6 +411,8 @@ final class NoticeModel {
                 await askAgain()
             }
             if state == .off {
+                // What still comes is no longer for this phone to read.
+                phone?.forget()
                 settings = confirmed
                 leave()
                 address = ""
@@ -414,6 +423,38 @@ final class NoticeModel {
             }
             turningOff = false
         }.value
+    }
+
+    // MARK: Apple
+
+    /// Tells the server where this phone is now, if it sends through Apple and has not heard yet.
+    /// The settings stay as the server has them.
+    func renew(_ token: Data) async {
+        guard await ask(), let status = heard, isBehind(status, token) else { return }
+        await enqueue { [self] in
+            // Asked again in turn: the changes before this one are in the answer.
+            guard let status = try? await client.push(), isBehind(status, token),
+                let address = phone?.address(token: token)
+            else { return }
+            adopt(status)
+            showConfirmed()
+            do {
+                try await client.setPush(
+                    apple: address, language: language, settings: status.settings)
+                state = .on
+            } catch {
+                // Tried again when the app comes back to the front.
+            }
+        }.value
+    }
+
+    /// Called when the server is removed or paired again.
+    func retire() { phone?.retire() }
+
+    private func isBehind(_ status: PushStatus, _ token: Data) -> Bool {
+        guard let phone, let address = phone.address(token: token) else { return false }
+        return status.method == "apns" && status.state != .off && status.apple == phone.topic
+            && (status.state == .failed || status.tokenHash != address.tokenHash)
     }
 
     /// Returns once every change so far has been answered.

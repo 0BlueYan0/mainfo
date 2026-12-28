@@ -27,6 +27,7 @@ def good_app_info():
         "CFBundleIdentifier": "app.ccysoft.mainfo",
         "CFBundleVersion": BUILD,
         "ITSAppUsesNonExemptEncryption": False,
+        "MainfoPushEnvironment": "production",
         "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}},
     }
 
@@ -47,8 +48,16 @@ class Ipa:
             APP + "game-text.zh-Hant.json": b"{}",
             NOTICE + "PrivacyInfo.xcprivacy": MANIFEST,
         }
-        self.app_entitlements = {"aps-environment": "production", "get-task-allow": False}
-        self.notice_entitlements = {"get-task-allow": False}
+        self.app_entitlements = {
+            "aps-environment": "production",
+            "get-task-allow": False,
+            "keychain-access-groups": ["TEAM.app.ccysoft.mainfo", "TEAM.app.ccysoft.mainfo.shared"],
+        }
+        self.notice_entitlements = {
+            "get-task-allow": False,
+            "keychain-access-groups": [
+                "TEAM.app.ccysoft.mainfo.notice", "TEAM.app.ccysoft.mainfo.shared"],
+        }
 
     def drop_notice(self):
         self.notice_info = None
@@ -104,6 +113,25 @@ class CheckTests(unittest.TestCase):
     def test_the_identifier_of_the_extension(self):
         self.ipa.notice_info["CFBundleIdentifier"] = "app.ccysoft.mainfo.other"
         self.assertOnly("no notification extension app.ccysoft.mainfo.notice")
+
+    def test_the_app_has_to_know_that_it_can_be_reached(self):
+        for value in ("", "sandbox", None):
+            self.ipa.app_info["MainfoPushEnvironment"] = value
+            if value is None:
+                del self.ipa.app_info["MainfoPushEnvironment"]
+            self.assertOnly("MainfoPushEnvironment")
+
+    def test_tokens_would_go_to_a_shared_group(self):
+        self.ipa.app_entitlements["keychain-access-groups"].reverse()
+        self.assertOnly("Keychain groups of the app")
+        del self.ipa.app_entitlements["keychain-access-groups"]
+        self.assertOnly("Keychain groups of the app")
+
+    def test_the_extension_must_not_read_the_tokens(self):
+        self.ipa.notice_entitlements["keychain-access-groups"].append("TEAM.app.ccysoft.mainfo")
+        self.assertOnly("Keychain groups of the extension")
+        self.ipa.notice_entitlements["keychain-access-groups"] = ["TEAM.app.ccysoft.mainfo.notice"]
+        self.assertOnly("Keychain groups of the extension")
 
     def test_the_push_environment_has_to_be_production(self):
         self.ipa.app_entitlements["aps-environment"] = "development"

@@ -42,6 +42,8 @@ final class ServerStore {
     @ObservationIgnored private var demoHeads: Heads?
     /// Called when the server on screen is reached again after it could not be.
     @ObservationIgnored var onReconnect: (() -> Void)?
+    /// Called when the notifications of a server are none of this phone's any more.
+    @ObservationIgnored var onForget: ((UUID) -> Void)?
     private var active = false
     /// The pairing form asked for by a link or a button.
     var pairing: PairPrefill? {
@@ -67,6 +69,9 @@ final class ServerStore {
 
     private let directory: URL
     private let tokens: any TokenStore
+    private let keys: any NoticeKeyStore
+    /// `nil` in a build that no server can reach through Apple.
+    private let registration: PushRegistration?
     private let makeTransport: TransportFactory
 
     var selected: SavedServer? { model?.server }
@@ -77,12 +82,15 @@ final class ServerStore {
     }
 
     init(
-        directory: URL, tokens: any TokenStore, makeTransport: @escaping TransportFactory,
+        directory: URL, tokens: any TokenStore, keys: any NoticeKeyStore = MemoryNoticeKeys(),
+        registration: PushRegistration? = nil, makeTransport: @escaping TransportFactory,
         now: @escaping () -> Date = { Date() }
     ) {
         self.now = now
         self.directory = directory
         self.tokens = tokens
+        self.keys = keys
+        self.registration = registration
         self.makeTransport = makeTransport
         var folder = directory
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -96,6 +104,9 @@ final class ServerStore {
         if let server = servers.first(where: { $0.id == saved?.selected }) ?? servers.first {
             show(server)
         }
+        registration?.onToken = { [weak self] token in
+            Task { await self?.renewNotices(token: token) }
+        }
     }
 
     func setActive(_ active: Bool) {
@@ -103,6 +114,27 @@ final class ServerStore {
         if active { model?.start() } else { model?.stop() }
         quests?.setActive(active)
         if active { retryRevocations() }
+        // The system may have given the phone another address since. The answer comes to
+        // `renewNotices`.
+        if active, servers.contains(where: { keys.key(for: $0.id) != nil }) {
+            registration?.register()
+        }
+    }
+
+    /// Tells the servers that send through Apple where this phone is now. One that is out of reach
+    /// is told the next time the app comes to the front.
+    func renewNotices(token: Data) async {
+        let using = servers.filter { keys.key(for: $0.id) != nil }.compactMap { notice(of: $0) }
+        await withTaskGroup(of: Void.self) { group in
+            for notice in using { group.addTask { await notice.renew(token) } }
+        }
+    }
+
+    private func forgetNotices(of server: UUID) {
+        notices[server]?.retire()
+        notices[server] = nil
+        keys.remove(for: server)
+        onForget?(server)
     }
 
     func select(_ id: UUID) {
@@ -210,7 +242,7 @@ final class ServerStore {
             servers.append(server)
         }
         // Another token, and maybe another account, with settings of its own.
-        notices[server.id] = nil
+        forgetNotices(of: server.id)
         show(server)
         save()
         pairing = nil
@@ -370,7 +402,7 @@ final class ServerStore {
             quests?.discard()
             quests = nil
         }
-        notices[id] = nil
+        forgetNotices(of: id)
         servers.removeAll { $0.id == id }
         outboxes[id] = nil
         tokens.remove(for: id)
@@ -471,9 +503,7 @@ final class ServerStore {
         model.onReconnect = { [weak self] in self?.onReconnect?() }
         self.model = model
         // Without a token there is nothing to ask, and the screen asks for pairing.
-        let notice = notices[server.id] ?? client(for: server).map { NoticeModel(client: $0, now: now) }
-        notices[server.id] = notice
-        self.notice = notice
+        notice = notice(of: server)
         quests?.discard()
         quests = client(for: server).map {
             QuestModel(
@@ -483,6 +513,18 @@ final class ServerStore {
         }
         quests?.setActive(active)
         if active { model.start() }
+    }
+
+    private func notice(of server: SavedServer) -> NoticeModel? {
+        if let known = notices[server.id] { return known }
+        let phone = registration.map {
+            ApplePhone(server: server.id, keys: keys, registration: $0) { [weak self] in
+                self?.onForget?(server.id)
+            }
+        }
+        let new = client(for: server).map { NoticeModel(client: $0, now: now, phone: phone) }
+        notices[server.id] = new
+        return new
     }
 
     private func rename(_ id: UUID, to name: String) {

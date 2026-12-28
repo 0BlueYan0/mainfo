@@ -63,6 +63,25 @@ struct MapPushTests {
         #expect(!body.contains("url"))
     }
 
+    /// Both or neither, as the server insists.
+    @Test func noAddressAtAppleMeansNeitherField() async throws {
+        var transport = reply(204)
+        try await client(transport).testPush(apple: nil, language: "en")
+        #expect(try sent(transport).body == #"{"language":"en","method":"apns"}"#)
+
+        transport = reply(204)
+        try await client(transport).setPush(apple: nil, language: "en", settings: PushSettings())
+        let body = try #require(try sent(transport).body)
+        #expect(!body.contains("token") && !body.contains("key") && !body.contains("url"))
+        #expect(body.contains(#""method":"apns""#))
+    }
+
+    /// What the mod says of Apple must not keep the app from the rest.
+    @Test func anUnreadableTopicIsNone() async throws {
+        let body = #"{"methods":["bark","apns"],"apns":{"topic":5},"state":"off"}"#
+        #expect(try await client(reply(200, body)).push().apple == nil)
+    }
+
     @Test func theDefaultsAreThoseOfTheDesign() {
         let settings = PushSettings()
         #expect(settings.msg && settings.mention && settings.follow)

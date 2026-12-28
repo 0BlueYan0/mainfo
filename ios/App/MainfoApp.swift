@@ -4,8 +4,10 @@ import SwiftUI
 @main
 struct MainfoApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store = Self.makeStore()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var heads = Self.makeHeads()
+
+    private var store: ServerStore { delegate.store }
 
     var body: some Scene {
         WindowGroup {
@@ -37,16 +39,6 @@ struct MainfoApp: App {
         if ProcessInfo.processInfo.arguments.contains("-dark") { return .dark }
         #endif
         return nil
-    }
-
-    private static func makeStore() -> ServerStore {
-        #if DEBUG
-        if let sample = SampleData.store(arguments: ProcessInfo.processInfo.arguments) { return sample }
-        #endif
-        return ServerStore(
-            directory: URL.applicationSupportDirectory.appending(path: "Mainfo"),
-            tokens: KeychainTokenStore(),
-            makeTransport: { URLSessionTransport(onConnection: $0) })
     }
 
     private static func makeHeads() -> Heads {

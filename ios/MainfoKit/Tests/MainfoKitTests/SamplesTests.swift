@@ -104,20 +104,34 @@ struct SamplesTests {
                 #expect(status.state == .on)
                 #expect(status.url == "https://api.day.app/AbCdEf123456")
                 #expect(status.settings == (try sampleSettings()))
-            // An app that cannot use Apple yet still has to understand a server that can.
             case "push-apns-off-response.json":
                 let status = try await answering(name).push()
                 #expect(status.methods == ["bark", "apns"])
+                #expect(status.apple == AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"))
                 #expect(status.state == .off)
+                #expect(status.method == nil && status.tokenHash == nil)
             case "push-apns-response.json":
                 let status = try await answering(name).push()
                 #expect(status.methods == ["bark", "apns"])
+                #expect(status.apple == AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"))
                 #expect(status.state == .on)
+                #expect(status.method == "apns")
+                #expect(status.tokenHash == (try sampleAddress().tokenHash))
                 #expect(status.url == nil)
                 #expect(status.settings == (try sampleSettings()))
-            // Read by the tests of the mod until the app can use Apple.
-            case "push-apns-request.json", "push-apns-test-request.json", "apns-notification.json":
-                break
+            case "push-apns-request.json":
+                let transport = FakeTransport(204)
+                try await APIClient(baseURL: base, token: "t", transport: transport)
+                    .setPush(
+                        apple: try sampleAddress(), language: "zh-Hant", settings: try sampleSettings())
+                try checkBody(transport, name)
+            case "push-apns-test-request.json":
+                let transport = FakeTransport(204)
+                try await APIClient(baseURL: base, token: "t", transport: transport)
+                    .testPush(apple: try sampleAddress(), language: "zh-Hant")
+                try checkBody(transport, name)
+            case "apns-notification.json":
+                break  // Opened in `NoticePayloadTests`.
             case "push-request.json":
                 let transport = FakeTransport(204)
                 try await APIClient(baseURL: base, token: "t", transport: transport)
@@ -170,6 +184,14 @@ struct SamplesTests {
         return PushSettings(
             msg: true, mention: true, follow: true, death: false, advancement: false, quest: true,
             followed: [sam])
+    }
+
+    private func sampleAddress() throws -> AppleAddress {
+        let half: [UInt8] = [
+            0x0f, 0x1e, 0x2d, 0x3c, 0x4b, 0x5a, 0x69, 0x78, 0x87, 0x96, 0xa5, 0xb4, 0xc3, 0xd2, 0xe1, 0xf0,
+        ]
+        let key = try #require(NoticeKey(bytes: Data(0..<32)))
+        return AppleAddress(token: Data(half + half), key: key)
     }
 
     private func checkBody(_ transport: FakeTransport, _ name: String) throws {

@@ -97,10 +97,6 @@ struct KeychainTokenStore: TokenStore {
     }
 }
 
-struct KeychainError: Error {
-    let status: OSStatus
-}
-
 /// For tests and `-sample`.
 final class MemoryTokenStore: TokenStore, @unchecked Sendable {
     private let lock = NSLock()

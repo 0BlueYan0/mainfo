@@ -26,6 +26,9 @@ jobs:
           app=$(ls -d /Applications/Xcode_27.1*.app | head -1)
           echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
 
+      - name: Test the checks of the upload
+        run: python3 -B -m unittest discover -s ci -p 'test_*.py'
+
       - name: Test MainfoKit
         working-directory: ios/MainfoKit
         run: swift test
@@ -114,10 +117,23 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Mainfo.app out/Payload/
+          # Whoever signs this has no key for its notifications, and a free account only has room
+          # for a few identifiers. It is built all the same, to know that it can be.
+          test -f out/Payload/Mainfo.app/PlugIns/MainfoNotice.appex/Info.plist
+          rm -r out/Payload/Mainfo.app/PlugIns
           (cd out && zip -qry Mainfo-unsigned.ipa Payload)
           unzip -l out/Mainfo-unsigned.ipa
           if unzip -Z1 out/Mainfo-unsigned.ipa | grep -E '/samples/|stream\.txt|event-[a-z-]+\.json'; then
             echo "The release build contains the test data"
+            exit 1
+          fi
+          if unzip -Z1 out/Mainfo-unsigned.ipa | grep -E '/PlugIns/|\.appex'; then
+            echo "The unsigned build has an extension"
+            exit 1
+          fi
+          environment=$(plutil -extract MainfoPushEnvironment raw out/Payload/Mainfo.app/Info.plist)
+          if [ -n "$environment" ]; then
+            echo "The unsigned build offers notifications it cannot get"
             exit 1
           fi
           # Without the table every death and advancement silently stays in English.
@@ -173,7 +189,7 @@ jobs:
           case "${{ matrix.part }}" in
             new) names=$new pick=-only-testing tests= ;;
             quests) names=$quests pick=-only-testing tests= ;;
-            rest) names="$new $quests" pick=-skip-testing tests=-only-testing:MainfoUITests ;;
+            rest) names="$new $quests" pick=-skip-testing tests=-only-testing:MainfoUITests/ScreenshotTests ;;
           esac
           for name in $names; do
             tests="$tests $pick:MainfoUITests/ScreenshotTests/test$name"
@@ -232,3 +248,78 @@ jobs:
         with:
           name: failure-attachments-screens-${{ matrix.part }}
           path: ios/out/attachments
+
+  # Apart from the others, because the simulator sometimes does not let an app show notifications
+  # until it is started again.
+  notices:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode 27.1
+        run: |
+          ls -d /Applications/Xcode*.app
+          app=$(ls -d /Applications/Xcode_27.1*.app | head -1)
+          echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" \
+            | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      # Signed ad hoc, because the Keychain refuses an app without a signature.
+      - name: Notification tests
+        run: |
+          set -o pipefail
+          # iOS 27.1 only has the iPhone Duo, so the phone is picked from another 27 runtime.
+          device=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("iOS-27-[02]$"))] | sort_by(.key)
+            | [.[].value[] | select(.name == "iPhone 17")] | last | .udid')
+          echo "simulator $device"
+          mkdir -p out
+          for try in 1 2 3; do
+            xcrun simctl bootstatus "$device" -b
+            rm -rf out/tests.xcresult
+            result=0
+            xcodebuild test -project Mainfo.xcodeproj -scheme Mainfo \
+              -destination "id=$device" -derivedDataPath build/sim \
+              -resultBundlePath out/tests.xcresult -parallel-testing-enabled NO \
+              -only-testing:MainfoUITests/NoticeTests \
+              CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO | tee out/tests.log || result=$?
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            echo "::warning::The notification tests failed, try $try of 3"
+            # Another try cannot help code that does not compile.
+            if ! grep -q "Test Case .* started" out/tests.log; then exit "$result"; fi
+            xcrun simctl shutdown "$device"
+          done
+          exit "$result"
+
+      - name: Export the screenshots
+        if: always()
+        run: |
+          [ -d out/tests.xcresult ] || exit 0
+          mkdir -p out/screenshots
+          xcrun xcresulttool export attachments --path out/tests.xcresult --output-path out/attachments
+          # Oldest first, so that the picture of a second try wins.
+          jq -r '[.[].attachments[]] | sort_by(.timestamp)[]
+            | [.exportedFileName, .suggestedHumanReadableName] | @tsv' out/attachments/manifest.json |
+          while IFS=$'\t' read -r file name; do
+            case "$name" in
+              shot-*) cp "out/attachments/$file" "out/screenshots/${name%%_*}.png" ;;
+            esac
+          done
+          ls -l out/screenshots
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-notices
+          path: ios/out/screenshots/*.png

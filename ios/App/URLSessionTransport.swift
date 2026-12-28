@@ -81,15 +81,3 @@ final class URLSessionTransport: HTTPTransport {
         }
     }
 }
-
-/// `URLSession` would repeat the `Authorization` header to wherever a redirect points, and would
-/// let a picture of a head come from another site.
-final class NoRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
