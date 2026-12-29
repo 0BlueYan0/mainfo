@@ -80,7 +80,7 @@ They need a key of the Apple developer account that signed the app. A key of ano
    apns-team-id=ABCDE12345
    ```
 
-   If you have built the app with your own bundle ID, set `apns-topic` to it as well. A build you upload to TestFlight yourself also needs `MAINFO_PUSH_ENVIRONMENT = production` in `ios/Config/Mainfo.xcconfig`, which the scripts for Xcode Cloud set. Leave it empty for an app that Xcode puts on your phone, and use Bark there.
+   If you have built the app with your own bundle ID, set `apns-topic` to it as well. A build you upload to TestFlight yourself also needs `MAINFO_PUSH_ENVIRONMENT = production` in `ios/Config/Mainfo.xcconfig`, which the scripts for Xcode Cloud set. Leave it empty for an app that Xcode puts on your phone, and use Bark there. The scripts for Xcode Cloud also check the bundle IDs of the app and its extension, so change `APP_ID` and `NOTICE_ID` in `ios/ci_scripts/check_ipa.py` too.
 4. Turn on the notifications in the app.
 
 **Never put the `.p8` file into a modpack, a world download or anything else that players get.** With it anybody can send notifications in the name of your app. If it gets out, revoke it on the same page and make a new one.
@@ -88,7 +88,7 @@ They need a key of the Apple developer account that signed the app. A key of ano
 - The text is encrypted between your server and the phone. Apple sees when a notification is sent, how large it is and to which phone, but not the names or the text.
 - While a phone is off or has no connection, Apple keeps only one notification for it, usually the last, and none for longer than a day. The timeline in the app is complete either way.
 - The phone downloads the head shown on a notification from MCHeads, like the app does.
-- If the file or one of the settings is wrong, the server says why in its log and offers Bark only. If Apple refuses the key, as with a wrong ID or a revoked key, the test in the app fails and the reason is in the log.
+- If the file or one of the settings is wrong, the server says why in its log and offers Bark only. If Apple refuses the key, as with a wrong ID or a revoked key, the test in the app fails and the reason is in the log. If `apns-topic` or `apns-environment` is valid but not that of the app, the app offers Bark only and the log says nothing.
 
 ### Bark
 

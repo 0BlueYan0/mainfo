@@ -82,7 +82,7 @@ Mainfo 的資料以純文字存在伺服器的 `mainfo/` 資料夾。能打開�
    apns-team-id=ABCDE12345
    ```
 
-   自己建置 App 而且換過 Bundle ID 的話，`apns-topic` 也要改成一樣的。自己上傳到 TestFlight 時還要在 `ios/Config/Mainfo.xcconfig` 設定 `MAINFO_PUSH_ENVIRONMENT = production`，用 Xcode Cloud 的話腳本會設好。用 Xcode 直接裝到手機的 App 就留空，改用 Bark。
+   自己建置 App 而且換過 Bundle ID 的話，`apns-topic` 也要改成一樣的。自己上傳到 TestFlight 時還要在 `ios/Config/Mainfo.xcconfig` 設定 `MAINFO_PUSH_ENVIRONMENT = production`，用 Xcode Cloud 的話腳本會設好。用 Xcode 直接裝到手機的 App 就留空，改用 Bark。Xcode Cloud 的腳本也會檢查 App 與擴充的 Bundle ID，所以 `ios/ci_scripts/check_ipa.py` 裡的 `APP_ID` 與 `NOTICE_ID` 也要改。
 4. 在 App 裡開啟通知。
 
 **不要把 `.p8` 檔放進模組包、世界下載檔或任何玩家拿得到的東西。** 拿到的人可以用你的 App 的名義送通知。外流的話，在同一個網頁撤銷，再建一把新的。
@@ -90,7 +90,7 @@ Mainfo 的資料以純文字存在伺服器的 `mainfo/` 資料夾。能打開�
 - 內容從你的伺服器到手機全程加密。Apple 看得到送出的時間、大小與送到哪支手機，看不到名稱與內容。
 - 手機關機或沒有網路時，Apple 只替它留一則通知，通常是最後一則，最多留一天。App 裡的動態不受影響，仍然完整。
 - 通知上的頭像由手機從 MCHeads 下載，跟 App 一樣。
-- 檔案或設定寫錯時，伺服器會在 log 寫原因，並且只提供 Bark。Apple 拒絕金鑰時（例如 ID 打錯、金鑰已撤銷），App 的測試通知會失敗，原因在伺服器的 log。
+- 檔案或設定寫錯時，伺服器會在 log 寫原因，並且只提供 Bark。Apple 拒絕金鑰時（例如 ID 打錯、金鑰已撤銷），App 的測試通知會失敗，原因在伺服器的 log。`apns-topic` 或 `apns-environment` 格式正確但跟 App 的不同時，App 只提供 Bark，log 不會寫。
 
 ### Bark
 
