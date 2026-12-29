@@ -265,9 +265,12 @@ extension NoticeReply {
         ]
         return Set(
             titles.map { category, title in
+                // iOS opens the field of a lone typing action at once and never shows its title, so
+                // the empty field has to say that the answer is public.
+                let hint = category == NoticeMaker.mentionCategory ? title : ""
                 let typed = UNTextInputNotificationAction(
                     identifier: action, title: title, options: [.authenticationRequired],
-                    textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: "")
+                    textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: hint)
                 return UNNotificationCategory(
                     identifier: category, actions: [typed], intentIdentifiers: [])
             })

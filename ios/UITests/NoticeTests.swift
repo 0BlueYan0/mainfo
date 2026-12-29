@@ -26,6 +26,19 @@ final class NoticeTests: XCTestCase {
         XCTAssertFalse(banner.waitForExistence(timeout: 5), banner.label)
     }
 
+    /// The system never shows the name of the action, so the field has to say where this goes.
+    @MainActor
+    func testTheFieldSaysThatAReplyIsPublic() {
+        openField(of: notify("mention"))
+        shot("shot-reply-public")
+        let words = "在聊天頻道回覆"
+        let hint = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", words, words))
+            .firstMatch
+        XCTAssertTrue(hint.exists)
+    }
+
     @MainActor
     func testAReplyThatIsNotSent() {
         reply(to: notify("message", ["-fails"]), "in ten minutes")
@@ -91,15 +104,21 @@ final class NoticeTests: XCTestCase {
         return banner
     }
 
+    /// With one typing action, a long press brings the field and the keyboard.
     @MainActor
-    private func reply(to banner: XCUIElement, _ text: String) {
+    private func openField(of banner: XCUIElement) {
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // With one typing action, this brings the field and the keyboard.
         banner.press(forDuration: 1.5)
         // A new simulator teaches sliding over the keys first.
         let lesson = board.buttons["Continue"].firstMatch
         if lesson.waitForExistence(timeout: 4) { lesson.tap() }
         XCTAssertTrue(board.keyboards.firstMatch.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func reply(to banner: XCUIElement, _ text: String) {
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        openField(of: banner)
         let field =
             board.textFields.firstMatch.exists
             ? board.textFields.firstMatch : board.textViews.firstMatch

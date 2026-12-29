@@ -4,9 +4,9 @@ import MainfoKit
 import UIKit
 import UserNotifications
 
-/// `-notice message` and `-notice event` show a notification once the app is left, made by the code of
-/// the extension, which the system does not run on a simulator. `-reply-draft` opens the chat
-/// with a reply that was not sent.
+/// `-notice message`, `-notice mention` and `-notice event` show a notification once the app is left,
+/// made by the code of the extension, which the system does not run on a simulator. `-reply-draft`
+/// opens the chat with a reply that was not sent.
 @MainActor
 enum SampleNotice {
     /// What the example is sealed with, for the app to open it when it is answered or tapped.
@@ -26,7 +26,9 @@ enum SampleNotice {
 
     static func show(arguments: [String], server: UUID?) {
         guard let at = arguments.firstIndex(of: "-notice"), at + 1 < arguments.count,
-            let (sealed, notice) = arguments[at + 1] == "event" ? event : message(of: server)
+            let (sealed, notice) =
+                arguments[at + 1] == "event"
+                ? event : message(arguments[at + 1] == "mention" ? "mention" : "msg", of: server)
         else { return }
         let head = HeadPicture.decode(SampleData.samHead).flatMap(HeadPicture.enlarged)
         NoticeMaker.finish(NoticeMaker.text(notice, over: sealed), notice, head: head) { made in
@@ -47,7 +49,9 @@ enum SampleNotice {
 
     /// The example of the protocol, sealed as the mod seals it, but from the server of the sample,
     /// so that answering and tapping it lead somewhere.
-    private static func message(of server: UUID?) -> (UNNotificationContent, NoticeContent)? {
+    private static func message(_ type: String, of server: UUID?)
+        -> (UNNotificationContent, NoticeContent)?
+    {
         guard let url = Bundle.main.url(forResource: "samples/apns-notification", withExtension: "json"),
             let data = try? Data(contentsOf: url),
             let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -57,6 +61,7 @@ enum SampleNotice {
             let bytes = (file["key"] as? String).flatMap({ Data(base64Encoded: $0) }),
             let key = NoticeKey(bytes: bytes)
         else { return nil }
+        plain["type"] = type
         plain["server"] = server.uuidString
         plain["player"] = alex.uuidString
         guard let json = try? JSONSerialization.data(withJSONObject: plain),

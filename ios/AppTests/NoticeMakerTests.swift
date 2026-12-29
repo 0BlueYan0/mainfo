@@ -127,6 +127,17 @@ final class NoticeMakerTests: XCTestCase {
         }
     }
 
+    /// The system never shows the name of a lone action, so the field has to say it.
+    @MainActor
+    func testOnlyTheFieldOfAPublicReplySaysWhereItGoes() throws {
+        for category in NoticeReply.categories {
+            let action = try XCTUnwrap(category.actions.first as? UNTextInputNotificationAction)
+            let open = category.identifier == NoticeMaker.mentionCategory
+            XCTAssertEqual(action.textInputPlaceholder, open ? action.title : "", category.identifier)
+        }
+        XCTAssertEqual(NoticeReply.categories.count, 2)
+    }
+
     func testANotificationIsDeliveredOnce() {
         final class Got: @unchecked Sendable { var titles: [String] = [] }
         func content(_ title: String) -> UNNotificationContent {
