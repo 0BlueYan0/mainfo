@@ -160,7 +160,7 @@ jobs:
   # In three parts, because one simulator needs over 40 minutes for all of them.
   screens:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
