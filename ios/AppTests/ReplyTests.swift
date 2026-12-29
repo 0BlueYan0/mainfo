@@ -137,6 +137,26 @@ final class ReplyTests: XCTestCase {
         XCTAssertEqual(try body(posts[0]), ["to": "Alex", "text": "/msg Sam hi"])
     }
 
+    /// As in the field of the feed.
+    func testAPrivateMessageTypedOnAMentionStaysPrivate() async throws {
+        for typed in ["/msg Sam hi", "/tell Sam hi", "\u{FF0F}w Sam hi"] {
+            await replies.reply(typed, to: try notice("mention", of: first))
+        }
+        XCTAssertEqual(posts.map { $0.url?.lastPathComponent }, ["msg", "msg", "msg"])
+        for post in posts { XCTAssertEqual(try body(post), ["to": "Sam", "text": "hi"]) }
+        XCTAssertEqual(center.added, [])
+    }
+
+    func testAnotherCommandTypedOnAMentionIsNotSentToEverybody() async throws {
+        let typed = ["/login hunter2", "/msg Sam", "/", "\u{FF0F}login hunter2", "\u{FEFF}/login hunter2"]
+        for text in typed { await replies.reply(text, to: try notice("mention", of: first)) }
+        XCTAssertEqual(posts, [])
+        XCTAssertEqual(center.added.map(\.title), typed.map { _ in .publicReply })
+        XCTAssertEqual(center.added.map(\.text), typed)
+        XCTAssertTrue(draft(.feed, of: first).hasPrefix(typed[0]))
+        XCTAssertTrue(unsent(.feed, of: first))
+    }
+
     func testOtherKindsAndBlankTextAreNotSent() async throws {
         for type in ["join", "death", "quest", "test", "brand-new"] {
             await replies.reply("soon", to: try notice(type, of: first))

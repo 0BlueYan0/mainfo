@@ -133,8 +133,8 @@ final class NoticeReply {
         var request: (@Sendable (APIClient) async throws -> Void)?
         switch notice {
         case .opened(let content):
-            // The text goes as it is: nothing in it is a command.
             if content.kind == .msg, let player = content.player {
+                // The text goes as it is: whatever is in it, only this player gets it.
                 let name = content.title
                 missed = MissedReply(
                     server: content.server, author: author(on: content.server),
@@ -144,7 +144,13 @@ final class NoticeReply {
                 missed = MissedReply(
                     server: content.server, author: author(on: content.server), player: nil,
                     text: text)
-                request = { try await $0.sendChat(text) }
+                // As in the field of the feed, which has the text if it is not sent: a command, and
+                // what may have become one, is not for everybody to read.
+                switch OutgoingMessage.parse(text) {
+                case .chat(let text): request = { try await $0.sendChat(text) }
+                case .msg(let to, let text): request = { try await $0.sendMsg(to: to, text) }
+                case .unsupportedCommand, nil: break
+                }
             } else {
                 return
             }
