@@ -235,11 +235,16 @@ final class NoticeModel {
             // An answer to a question asked before a change says nothing about what is set now.
             guard before == changes, waiting == 0 else { return true }
             let notSaved = failure == .notSaved
+            let had = method
             adopt(status)
             settings = status.settings
             // The change may have come through after all.
             if notSaved { failure = hasWanted(status) ? nil : .notSaved }
-            if notSaved && failure == nil && endsFlow { finish() }
+            if notSaved && failure == nil && endsFlow {
+                // As when the answer to the change had come.
+                if had == "apns" { phone?.forget() }
+                finish()
+            }
         } catch APIError.notSupported {
             answered = true
             heard = nil
@@ -373,6 +378,7 @@ final class NoticeModel {
         let asked = visit
         await enqueue { [self] in
             let wanted = settings
+            let before = method
             do {
                 try await client.setPush(url: target, language: language, settings: wanted)
                 unsure = false
@@ -392,6 +398,8 @@ final class NoticeModel {
                     return
                 }
             }
+            // Nothing comes through Apple any more.
+            if before == "apns" { phone?.forget() }
             guard asked == visit else { return }
             finish()
         }.value

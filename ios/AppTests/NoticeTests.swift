@@ -1296,10 +1296,16 @@ final class NoticeTests: XCTestCase {
 
     func testBarkAgainWhereAppleCannotBeUsedKeepsTheSwitches() async throws {
         let made = await rig(answer("on", environment: nil))
+        made.keys.set(NoticeKey.make(), for: serverID)
         XCTAssertEqual(made.model.page, .setup)
         made.model.address = typed
         await made.model.sendTest()
+        made.server.reply("PUT", "push", 500)
         await made.model.arrived()
+        XCTAssertNotNil(made.keys.key(for: serverID), "the server may still send through Apple")
+        made.server.reply("PUT", "push", 204)
+        await made.model.arrived()
+        XCTAssertNil(made.keys.key(for: serverID))
         let fields = try body(made.server.requests("PUT", "push").last)
         XCTAssertEqual(fields["method"] as? String, "bark")
         XCTAssertEqual(fields["url"] as? String, typed)
@@ -1308,6 +1314,24 @@ final class NoticeTests: XCTestCase {
         XCTAssertEqual((fields["followed"] as? [Any])?.count, 1)
         XCTAssertEqual(made.model.page, .on)
         XCTAssertNil(made.model.trouble)
+    }
+
+    /// Neither the save nor the question after it was answered, and the server has it all the same.
+    func testBarkThatWasSavedAfterAllForgetsTheKey() async {
+        let made = await rig(answer("on", environment: nil))
+        made.keys.set(NoticeKey.make(), for: serverID)
+        made.model.address = "https://old.example/KeyOld"
+        await made.model.sendTest()
+        made.server.reply("PUT", "push", 500)
+        made.server.reply("GET", "push", 500)
+        await made.model.arrived()
+        XCTAssertEqual(made.model.problem, .notSaved)
+        XCTAssertNotNil(made.keys.key(for: serverID))
+        made.server.reply("GET", "push", 200, answer("on", method: "bark", environment: nil))
+        await made.model.load()
+        XCTAssertNil(made.keys.key(for: serverID))
+        XCTAssertEqual(made.model.page, .on)
+        XCTAssertNil(made.model.problem)
     }
 
     func testASaveThatDidNotArriveSaysSo() async {
