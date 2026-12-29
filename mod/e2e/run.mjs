@@ -17,6 +17,7 @@
 // Build both mods first: ./gradlew build :neoforge-1.21.1:probeJar
 // The second is a probe that stands in for other mods. Run `npm install` in this folder once.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -263,6 +264,7 @@ function filesContaining(folder, needle) {
 // ---- preparation ----
 
 const config = at('config', 'mainfo.properties');
+const appleKey = 'mainfo-e2e.p8';
 
 // A selector condition that is decided anew every time the game reads the selector.
 const world = /^level-name=(.+?)\r?$/m.exec(properties)?.[1] ?? 'world';
@@ -729,6 +731,81 @@ async function mapAndNotifications() {
   await stopServer();
 }
 
+/**
+ * With a key made up here, which Apple does not know. Nothing may be sent, as that would go to Apple:
+ * no test is asked for, and nobody else is there who could cause a notification.
+ */
+async function apple() {
+  console.log('-- notifications through Apple');
+  prepare();
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  fs.writeFileSync(at(appleKey), pem);
+  fs.appendFileSync(config, `apns-key-file=${appleKey}\napns-key-id=E2EKEY0000\napns-team-id=E2ETEAM000\n`);
+  const token = crypto.randomBytes(32).toString('hex');
+  const key = crypto.randomBytes(32).toString('base64');
+  // It is sent in uppercase once, below.
+  tokens.push(token, token.toUpperCase(), key, pem.split('\n')[2]);
+  const secrets = (answer) => [token, key].filter((t) => JSON.stringify(answer).toLowerCase().includes(t.toLowerCase()));
+
+  await startServer();
+  await join('BotA');
+  const a = await pair('BotA');
+  const get = () => call(a, 'GET', '/api/v1/push');
+  const put = (body) => call(a, 'PUT', '/api/v1/push', body);
+  const off = await get();
+  check('a server with a key offers both ways', off.status === 200 && JSON.stringify(off.body) === '{"methods":["bark","apns"],"apns":{"topic":"app.ccysoft.mainfo","environment":"production"},"kinds":["msg","mention","follow","death","advancement","quest"],"state":"off"}', off);
+
+  const settings = {
+    language: 'zh-Hant', msg: true, mention: true, follow: true, death: false, advancement: false, quest: true,
+    followed: [{ uuid: 'b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405', name: 'Sam' }],
+  };
+  const refused = [
+    await put({ method: 'apns', ...settings }),
+    await put({ method: 'apns', token, ...settings }),
+    await put({ method: 'apns', token: `${token.slice(0, -4)}/../`, key, ...settings }),
+  ];
+  check('an address that is not whole is refused', refused.every((r) => r.status === 400 && r.body.error === 'bad_request')
+    && (await get()).body.state === 'off', refused);
+
+  // The server keeps the token in lowercase, and the hash is of that.
+  const kept = await put({ method: 'apns', token: token.toUpperCase(), key, ...settings });
+  check('the settings for Apple are kept', kept.status === 204, kept);
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const right = (body, wanted) => body.method === 'apns' && body.tokenHash === hash
+    && Object.entries(wanted).every(([k, v]) => JSON.stringify(body[k]) === JSON.stringify(v));
+  const on = await get();
+  check('the phone gets its settings back with the hash of its token', on.body.state === 'on' && right(on.body, settings), on.body);
+  check('the answer has neither the token nor the key', secrets(on.body).length === 0, on.body);
+
+  const changed = { ...settings, language: 'en', death: true, quest: false };
+  check('the switches change without the address', (await put({ method: 'apns', ...changed })).status === 204);
+  const after = await get();
+  check('the address stays', after.body.state === 'on' && right(after.body, changed), after.body);
+  await leave('BotA');
+  await stopServer();
+
+  // ---- the owner takes the key away and brings it back ----
+  fs.rmSync(at(appleKey));
+  await startServer();
+  check('the log says once that the key is missing', log.split('Notifications of the iPhone are off: apns-key-file does not exist').length === 2);
+  const without = await get();
+  check('without the key only Bark is left, and the phone is told', JSON.stringify(without.body.methods) === '["bark"]'
+    && !('apns' in without.body) && without.body.state === 'failed' && right(without.body, changed), without.body);
+  const late = await put({ method: 'apns', token, key, ...settings });
+  check('nothing can be set for Apple then', late.status === 400 && late.body.error === 'bad_request', late);
+  await stopServer();
+
+  fs.writeFileSync(at(appleKey), pem);
+  await startServer();
+  const back = await get();
+  check('with the key back it is on again', back.body.state === 'on' && right(back.body, changed) && secrets(back.body).length === 0, back.body);
+  check('they can be turned off', (await call(a, 'DELETE', '/api/v1/push')).status === 204 && (await get()).body.state === 'off');
+  const left = [token, key].flatMap((t) => filesContaining(at('mainfo'), t));
+  check('the token and the key of the phone are deleted', left.length === 0, left);
+  await stopServer();
+}
+
 // ---- quests ----
 
 /** Asks again while the server still reads the quests, like the app. */
@@ -927,19 +1004,20 @@ try {
   await portTaken();
   await main();
   await mapAndNotifications();
+  await apple();
   await quests();
 
   // ---- what the server log may not contain ----
   const everything = allLogs + debugLogs;
   check('logs/debug.log was read', debugLogs.includes('Mainfo listens on'));
   for (const link of links) check('the pairing link is not in the server log', !everything.includes(link.split('/pair/')[1]));
-  check('no token, cookie or address of Bark is in the server log', tokens.length === 6 + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
+  check('no token, cookie, key or address of Bark is in the server log', tokens.length === 11 + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
   const leaked = ['app-secret', 'game-secret', 'tell-secret', 'w-secret', 'to-everyone-selector', 'offline-secret',
     'unpaired-secret-1', 'unpaired-secret-2', 'for-the-new-owner', 'random-secret-', 'sorted-secret-',
     'cancel-command-secret', 'chance-secret-', 'typed-secret', 'later-secret',
     'quoted-secret-', 'push-secret'].filter((t) => everything.includes(t));
   check('no private message is in the server log', leaked.length === 0, leaked);
-  const errors = allLogs.split('\n').filter((l) => /\/(ERROR|WARN)\] \[Mainfo\//.test(l) && !/Mainfo is off|Cannot start Mainfo|Cannot save that a device was removed/.test(l));
+  const errors = allLogs.split('\n').filter((l) => /\/(ERROR|WARN)\] \[Mainfo\//.test(l) && !/Mainfo is off|Cannot start Mainfo|Cannot save that a device was removed|apns-key-file does not exist/.test(l));
   check('no other Mainfo errors or warnings are logged', errors.length === 0, errors.slice(0, 5));
 } catch (e) {
   failures++;
@@ -952,6 +1030,7 @@ try {
   for (const list of ['ops.json', 'whitelist.json', 'banned-players.json']) fs.writeFileSync(at(list), '[]\n');
   fs.rmSync(installed, { force: true });
   fs.rmSync(installedProbe, { force: true });
+  fs.rmSync(at(appleKey), { force: true });
   fs.rmSync(datapack, { recursive: true, force: true });
   fs.rmSync(at('mainfo', 'devices.json.tmp'), { recursive: true, force: true });
   console.log(failures ? `FAILED ${failures}` : 'ALL PASS');

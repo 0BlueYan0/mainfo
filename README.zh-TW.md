@@ -16,7 +16,7 @@ Mainfo 還在開發，目前沒有可以下載的版本。
 - 手機與遊戲之間的公開聊天與 `/msg`
 - 伺服器的 BlueMap 地圖與玩家位置
 - FTB Quests 的任務書與自己隊伍的進度，排列跟遊戲裡一樣
-- App 關著時用 [Bark](https://bark.day.app) 收通知
+- App 關著時也收得到通知，由 App 自己顯示，或透過 [Bark](https://bark.day.app)
 - 沒有伺服器也能看的示範
 - 支援 NeoForge 1.21.1 伺服器與 iOS 18 以上的 iPhone
 
@@ -58,12 +58,52 @@ Mainfo 的資料以純文字存在伺服器的 `mainfo/` 資料夾。能打開�
 
 ## 通知
 
-[Bark](https://bark.day.app) 是免費的 App，會顯示送到它專屬網址的通知。在 Mainfo 裡點客廳右邊那個房間的鈴鐺，照畫面上的步驟設定。
+點客廳右邊那個房間的鈴鐺打開通知設定。App 只顯示你的伺服器能用的那一種：
+
+| | iPhone 通知 | Bark |
+|---|---|---|
+| 能用的條件 | App 來自 TestFlight，而且伺服器放了上傳它的 Apple 開發者帳號的推播金鑰 | 所有 App 與伺服器 |
+| 在通知上回覆 | 可以 | 不行 |
+| 傳送途中誰看得到內容 | 沒有人 | 架設 Bark 伺服器的人 |
+
+玩家在遊戲裡時不會送通知。
+
+### iPhone 通知
+
+需要簽署這個 App 的 Apple 開發者帳號的金鑰。別的帳號的金鑰不能用，未簽署的 IPA 一律用 Bark。
+
+1. 在 [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list) 新增一把金鑰，勾選 Apple Push Notifications service (APNs)，設定成 Production 與 Team Scoped。金鑰只能下載一次。
+2. 把 `.p8` 檔放到伺服器上，位置要只有執行伺服器的帳號讀得到。
+3. 在 `config/mainfo.properties` 設定下面三項，再重開伺服器。Key ID 在檔名裡，Team ID 在帳號的 Membership details。Windows 的路徑用 `/`。
+
+   ```properties
+   apns-key-file=C:/keys/AuthKey_ABCDE12345.p8
+   apns-key-id=ABCDE12345
+   apns-team-id=ABCDE12345
+   ```
+
+   自己建置 App 而且換過 Bundle ID 的話，`apns-topic` 也要改成一樣的。自己上傳到 TestFlight 時還要在 `ios/Config/Mainfo.xcconfig` 設定 `MAINFO_PUSH_ENVIRONMENT = production`，用 Xcode Cloud 的話腳本會設好。用 Xcode 直接裝到手機的 App 就留空，改用 Bark。
+4. 在 App 裡開啟通知。
+
+**不要把 `.p8` 檔放進模組包、世界下載檔或任何玩家拿得到的東西。** 拿到的人可以用你的 App 的名義送通知。外流的話，在同一個網頁撤銷，再建一把新的。
+
+- 內容從你的伺服器到手機全程加密。Apple 看得到送出的時間、大小與送到哪支手機，看不到名稱與內容。
+- 手機關機或沒有網路時，Apple 只替它留一則通知，通常是最後一則，最多留一天。App 裡的動態不受影響，仍然完整。
+- 通知上的頭像由手機從 MCHeads 下載，跟 App 一樣。
+- 檔案或設定寫錯時，伺服器會在 log 寫原因，並且只提供 Bark。Apple 拒絕金鑰時（例如 ID 打錯、金鑰已撤銷），App 的測試通知會失敗，原因在伺服器的 log。
+
+### Bark
+
+[Bark](https://bark.day.app) 是免費的 App，會顯示送到它專屬網址的通知。照 Mainfo 畫面上的步驟設定。
 
 - 通知沒有端對端加密。架設 Bark 伺服器的人看得到全部內容，包含你的伺服器名稱、玩家名稱與 UUID、訊息文字與私訊。預設是公用伺服器 `api.day.app`。
 - 通知上的頭像由 Bark 從 MCHeads 下載，這個網站看得到手機的 IP 位址。
 - 也可以用自己架的 Bark。它要有公開網路上的 `https://` 網址，而且不能放在子路徑，`https://bark.example.com/<金鑰>` 可以，`https://example.com/bark/<金鑰>` 不行。網址也不能指向 Minecraft 伺服器自己的 IP 位址。
-- 不用 App 也能停掉通知。在遊戲裡用 `/mainfo devices` 找到那支手機，再用 `/mainfo devices revoke <id>` 撤銷，或是在 Bark 重設金鑰。
+- 在 Bark 重設金鑰也能停掉通知。
+
+### 不用 App 停掉通知
+
+在遊戲裡用 `/mainfo devices` 找到那支手機，再用 `/mainfo devices revoke <id>` 撤銷。
 
 ## 建置
 
