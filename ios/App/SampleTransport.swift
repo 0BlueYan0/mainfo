@@ -1,11 +1,12 @@
 #if DEBUG
 import Foundation
 import MainfoKit
+import Synchronization
 import UIKit
 
 /// `-sample`: the app on the files in `protocol/samples`, with no network. Also `-pair` for no
-/// server yet, `-offline`, `-long` for a history to scroll through and `-live` for an event
-/// that arrives a few seconds later.
+/// server yet, `-offline`, `-long` for a history to scroll through, `-live` for an event that
+/// arrives a few seconds later and `-away` for two that came while the app was left.
 ///
 /// `-design` shows what the design was drawn with instead, to compare the two. For the states of
 /// the design there are `-empty`, `-fails` (nothing can be sent), `-unknown` (nobody has that
@@ -153,6 +154,11 @@ private struct SampleServer: Sendable {
 
     var offline: Bool { arguments.contains("-offline") }
     var live: Bool { arguments.contains("-live") }
+    /// What came while the app was left.
+    var missed: [ServerEvent] {
+        guard arguments.contains("-away"), let last = events.last else { return [] }
+        return (1...2).map { Self.chat(last.seq + $0, time: last.time + $0 * 1000, "missed \($0)") }
+    }
     var design: Bool { arguments.contains("-design") }
     /// How this server turns the device away, if it does.
     var refusal: Int? { arguments.contains("-repair") ? 401 : arguments.contains("-blocked") ? 403 : nil }
@@ -469,6 +475,9 @@ private final class SampleGround: UIView {
 }
 
 private struct SampleTransport: HTTPTransport {
+    /// How often the app connected. From the second time on it was left before.
+    private static let streams = Mutex(0)
+
     let server: SampleServer
     let report: @Sendable (Bool) async -> Void
 
@@ -502,7 +511,8 @@ private struct SampleTransport: HTTPTransport {
         case ("GET", "events"):
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let before = query.first { $0.name == "before" }?.value.flatMap(Int64.init) ?? .max
-            let page = server.events.filter { $0.seq < before }.suffix(50).reversed()
+            let all = server.events + (Self.streams.withLock { $0 } > 0 ? server.missed : [])
+            let page = all.filter { $0.seq < before }.suffix(50).reversed()
             let body = try JSONEncoder().encode(["events": Array(page)])
             return HTTPReply(body: body, status: 200)
         case ("GET", "map"):
@@ -532,7 +542,11 @@ private struct SampleTransport: HTTPTransport {
         let (stream, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let after = query.first { $0.name == "after" }?.value.flatMap(Int64.init) ?? 0
-        for event in server.events where event.seq > after {
+        let left = Self.streams.withLock { count in
+            count += 1
+            return count > 1
+        }
+        for event in server.events + (left ? server.missed : []) where event.seq > after {
             continuation.yield("data: " + String(decoding: try JSONEncoder().encode(event), as: UTF8.self))
         }
         if server.live {

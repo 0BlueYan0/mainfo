@@ -190,6 +190,28 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(live.isHittable)
     }
 
+    /// The keyboard goes while the app is left and is back at once, in the middle of connecting. It
+    /// may go again by itself.
+    @MainActor
+    func testWhatCameWhileTheAppWasLeftIsInSight() {
+        let app = launch(["-sample", "-long", "-away"])
+        openTab(app, "feed")
+        XCTAssertTrue(row(app, 70).waitForExistence(timeout: 20))
+        app.textFields["compose"].tap()
+        settle(app)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCUIDevice.shared.press(.home)
+        // The system takes a few seconds to lay the app out without the keyboard.
+        Thread.sleep(forTimeInterval: 8)
+        app.activate()
+        // Asked about its rows at once, the app takes up to half a minute to come to the front.
+        Thread.sleep(forTimeInterval: 4)
+        let last = row(app, 72)
+        XCTAssertTrue(last.waitForExistence(timeout: 20))
+        shoot(app, "shot-back")
+        XCTAssertTrue(last.isHittable)
+    }
+
     @MainActor
     func testAReaderFurtherUpIsNotPulledDown() {
         let app = launch(["-sample", "-long", "-live"])

@@ -336,6 +336,87 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(follow.stays)
     }
 
+    /// Coming back to the app with the keyboard up, as a simulator reported it: rows go while it
+    /// connects, and the list is put at its top in the same layout. The old place it names has the
+    /// new height, though the last one reported had not.
+    func testAListPutElsewhereWhileItsRowsChangeIsStillFollowed() {
+        var follow = BottomFollow()
+        _ = follow.changed(from: list(652, seen: 688), to: list(652, seen: 354))
+        XCTAssertTrue(follow.changed(from: list(558, seen: 354, hidden: -94), to: list(558, seen: 354, hidden: 204)))
+        XCTAssertTrue(follow.stays)
+    }
+
+    /// The same, with the height reported by itself first.
+    func testAListPutElsewhereAfterItsRowsWentIsStillFollowed() {
+        var follow = BottomFollow()
+        _ = follow.changed(from: list(652, seen: 354), to: list(558, seen: 354, hidden: -94))
+        XCTAssertTrue(follow.changed(from: list(558, seen: 354, hidden: -94), to: list(558, seen: 354, hidden: 204)))
+        XCTAssertTrue(follow.stays)
+    }
+
+    /// Also from there: the keyboard and the rows moved the end, and before the jump to it the
+    /// system moved the list by the height of the rows.
+    func testAListMovedBeforeItsJumpIsStillFollowed() {
+        var follow = BottomFollow()
+        XCTAssertTrue(follow.changed(from: list(853, seen: 688), to: list(853, seen: 354, hidden: 334)))
+        XCTAssertTrue(follow.changed(from: list(853, seen: 354, hidden: 334), to: list(793, seen: 354, hidden: 274)))
+        XCTAssertTrue(follow.changed(from: list(793, seen: 354, hidden: 274), to: list(793, seen: 354, hidden: 334)))
+        XCTAssertTrue(follow.stays)
+        // Where the jump ends.
+        XCTAssertFalse(follow.changed(from: list(793, seen: 354, hidden: 334), to: list(793, seen: 354)))
+        XCTAssertTrue(follow.stays)
+    }
+
+    /// Not every scroll has a finger: a tap on the status bar, VoiceOver.
+    func testAReaderWhoLeavesTheEndWithoutAFingerIsNotPulledDown() {
+        var follow = BottomFollow()
+        XCTAssertFalse(follow.changed(from: list(900), to: list(900, hidden: 20)))
+        XCTAssertFalse(follow.changed(from: list(900, hidden: 20), to: list(900, hidden: 90)))
+        XCTAssertFalse(follow.follows)
+        XCTAssertFalse(follow.changed(from: list(900, hidden: 90), to: list(900, hidden: 400)))
+        XCTAssertFalse(follow.changed(from: list(900, hidden: 400), to: list(960, hidden: 460)))
+        XCTAssertFalse(follow.follows)
+    }
+
+    func testAReaderWhoLeavesTheEndAfterAJumpIsNotPulledDown() {
+        var follow = BottomFollow()
+        XCTAssertTrue(follow.changed(from: list(900), to: list(960, hidden: 60)))
+        XCTAssertFalse(follow.changed(from: list(960, hidden: 60), to: list(960)))
+        XCTAssertFalse(follow.changed(from: list(960), to: list(960, hidden: 90)))
+        XCTAssertFalse(follow.follows)
+    }
+
+    /// Reaching the end under a finger, a row, and up again: that is the reader.
+    func testAReaderWhoScrollsUpFromARowUnderTheFingerIsNotPulledDown() {
+        var follow = BottomFollow()
+        follow.hold()
+        _ = follow.changed(from: list(900, hidden: 200), to: list(900))
+        _ = follow.changed(from: list(900), to: list(976, hidden: 76))
+        XCTAssertFalse(follow.changed(from: list(976, hidden: 76), to: list(976, hidden: 200)))
+        XCTAssertFalse(follow.release(at: list(976, hidden: 200)))
+        XCTAssertFalse(follow.follows)
+    }
+
+    func testAListMovedAfterLettingGoIsStillFollowed() {
+        var follow = BottomFollow()
+        follow.hold()
+        _ = follow.changed(from: list(900), to: list(976, hidden: 76))
+        _ = follow.changed(from: list(976, hidden: 76), to: list(976, hidden: 70))
+        XCTAssertTrue(follow.release(at: list(976, hidden: 70)))
+        // Before the jump that this asked for.
+        XCTAssertTrue(follow.changed(from: list(976, hidden: 70), to: list(976, hidden: 130)))
+        XCTAssertTrue(follow.stays)
+    }
+
+    func testAReaderWhoLetsGoAtTheEndCanLeaveItWithoutAFinger() {
+        var follow = BottomFollow()
+        follow.hold()
+        _ = follow.changed(from: list(900, hidden: 200), to: list(900))
+        XCTAssertFalse(follow.release(at: list(900)))
+        XCTAssertFalse(follow.changed(from: list(900), to: list(900, hidden: 90)))
+        XCTAssertFalse(follow.follows)
+    }
+
     /// Going idle after a scroll of our own is not the reader letting go.
     func testComingToRestWithoutAFingerChangesNothing() {
         var follow = BottomFollow()

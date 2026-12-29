@@ -110,18 +110,33 @@ struct BottomFollow: Equatable {
     /// Set when the end moved away under a finger from a reader who was there: the top of the view
     /// with the old end at its bottom edge. Letting go at or below it is not scrolling up.
     private var oldEnd: CGFloat?
+    /// The last place reported.
+    private var last: ScrollPlace?
+    /// The end moved, and the list is not there yet. For that moment, a scroll without a finger is
+    /// taken for one of the system, as nothing tells the two apart.
+    private var behind = false
 
     var stays: Bool { follows && !held }
 
     /// True when the list has to jump to its end again.
     mutating func changed(from old: ScrollPlace, to new: ScrollPlace) -> Bool {
+        // SwiftUI may name a place it never reported, which already has the new height.
+        let old = last ?? old
+        last = new
         if old.content == new.content && old.visible == new.visible {
-            // Only the position moved: the reader did that, or a jump of ours.
-            follows = new.atBottom
             // Back at the end by their own hand: there is nothing left to make up for.
             if new.bottom >= new.content - 0.5 { oldEnd = nil }
+            // The system moves the list too when the app comes back with the keyboard up. The
+            // reader only leaves an end they have reached.
+            if stays && behind && !new.atBottom { return true }
+            // Only the position moved: the reader did that, or a jump of ours.
+            follows = new.atBottom
+            behind = false
             return false
         }
+        // Past the end too, where the list is right after rows went.
+        behind =
+            new.bottom < new.content - 0.5 || new.bottom > max(new.content, new.visible) + 0.5
         if held && old.atBottom && (new.content > old.content || new.visible < old.visible) {
             oldEnd = max(0, old.content - old.visible)
         }
@@ -142,6 +157,7 @@ struct BottomFollow: Equatable {
         let stayed = oldEnd.map { place.top >= $0 - 40 } ?? false
         oldEnd = nil
         follows = stayed || place.atBottom
+        behind = stayed
         return stayed
     }
 }
