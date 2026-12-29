@@ -482,6 +482,12 @@ class ApplePusherTest {
     @Test
     void aPhoneWhoseSendingKeepsTimingOutRests() throws Exception {
         phone(SAM, ONE);
+        // The first connection of a JVM can take longer than the limit below.
+        pusher();
+        pusher.offer(msg("zero"));
+        await(() -> apple.requests.size() == 1);
+        pusher.close();
+        apple.requests.clear();
         apple.hold = new CountDownLatch(1);
         pause = Duration.ofSeconds(2);
         pusher(apple.client(phones.clock, System::nanoTime, Duration.ofMillis(200)));
