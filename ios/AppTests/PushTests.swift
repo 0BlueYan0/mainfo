@@ -424,6 +424,58 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(forgotten, [first])
     }
 
+    /// The next player has turned notifications on by then, with a key of their own.
+    func testALateAnswerToTurningOffLeavesTheKeyOfTheNextPairing() async throws {
+        keys.set(NoticeKey.make(), for: first)
+        answer(first, token: old)
+        let registration = registration()
+        let store = try store(registration)
+        var forgotten: [UUID] = []
+        store.onForget = { forgotten.append($0) }
+        let before = try XCTUnwrap(store.notice)
+        await before.load()
+        server.hold("DELETE")
+        let off = Task { await before.turnOff() }
+        await waitFor("the request") { server.requests("DELETE", "push").count == 1 }
+
+        server.reply("POST", "pair", 200, Fixtures.pairResponse(token: "new", player: Fixtures.sam))
+        try await store.pair(
+            base: URL(string: "https://one.example")!, code: "ABCD2345", deviceName: "Test phone")
+        answer(first, state: "off", token: nil)
+        server.reply("POST", "test", 204, host: host(first))
+        let after = try XCTUnwrap(store.notice)
+        await after.load()
+        let on = Task { await after.enable() }
+        await waitFor("the question") { asked == 1 }
+        registration.received(new)
+        await on.value
+        XCTAssertEqual(after.state, .on)
+
+        server.release()
+        await off.value
+        let sent = try XCTUnwrap(puts(first).last?["key"] as? String)
+        XCTAssertEqual(keys.key(for: first)?.bytes.base64EncodedString(), sent)
+        XCTAssertEqual(forgotten, [first], "only by the pairing")
+    }
+
+    /// The server would send what is meant for the player of before, readable for the next one.
+    func testThePairingOfBeforeDoesNotGiveTheServerTheKeyOfTheNext() async throws {
+        keys.set(NoticeKey.make(), for: first)
+        answer(first, token: old)
+        let store = try store(registration())
+        server.hold("GET")
+        let renewing = Task { await store.renewNotices(token: new) }
+        await waitFor("the question") { server.requests("GET", "push").count == 1 }
+
+        server.reply("POST", "pair", 200, Fixtures.pairResponse(token: "new", player: Fixtures.sam))
+        try await store.pair(
+            base: URL(string: "https://one.example")!, code: "ABCD2345", deviceName: "Test phone")
+        keys.set(NoticeKey.make(), for: first)
+        server.release()
+        await renewing.value
+        XCTAssertEqual(try puts(first).count, 0)
+    }
+
     // MARK: The settings of the phone
 
     func testComingBackShowsThatTheSystemTurnedNotificationsOff() async throws {

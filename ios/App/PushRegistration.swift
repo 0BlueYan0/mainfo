@@ -184,14 +184,17 @@ final class ApplePhone {
 
     /// `nil` if there is no key, as the server then does not send here.
     func address(token: Data) -> AppleAddress? {
-        keys.key(for: server).map { AppleAddress(token: token, key: $0) }
+        guard !retired else { return nil }
+        return keys.key(for: server).map { AppleAddress(token: token, key: $0) }
     }
 
     func forget() {
+        guard !retired else { return }
         keys.remove(for: server)
         onForget()
     }
 
-    /// Nothing is kept for this pairing from now on.
+    /// The server was removed or paired again. An answer from before can still come, and a key that
+    /// is kept by then belongs to the next pairing.
     func retire() { retired = true }
 }
