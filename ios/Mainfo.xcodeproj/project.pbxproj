@@ -796,7 +796,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -812,7 +811,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.MainfoUITests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = Mainfo;
 			};
 			name = Debug;
@@ -829,7 +828,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.mainfo.notice;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -889,7 +888,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -905,7 +903,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.MainfoTests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mainfo.app/Mainfo";
 			};
 			name = Debug;
@@ -922,7 +920,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.MainfoUITests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = Mainfo;
 			};
 			name = Release;
@@ -941,7 +939,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.mainfo;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -957,7 +955,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.mainfo.notice;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -973,7 +971,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.MainfoTests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mainfo.app/Mainfo";
 			};
 			name = Release;
@@ -991,7 +989,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.ccysoft.mainfo;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};

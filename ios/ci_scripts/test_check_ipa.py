@@ -28,6 +28,7 @@ def good_app_info():
         "CFBundleVersion": BUILD,
         "ITSAppUsesNonExemptEncryption": False,
         "MainfoPushEnvironment": "production",
+        "UIDeviceFamily": [1],
         "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}},
     }
 
@@ -105,6 +106,10 @@ class CheckTests(unittest.TestCase):
     def test_the_identifier_of_the_app(self):
         self.ipa.app_info["CFBundleIdentifier"] = "app.ccysoft.other"
         self.assertOnly("app identifier")
+
+    def test_an_app_for_the_ipad_too(self):
+        self.ipa.app_info["UIDeviceFamily"] = [1, 2]
+        self.assertOnly("device families")
 
     def test_a_missing_notice_extension_is_named(self):
         self.ipa.drop_notice()

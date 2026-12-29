@@ -70,6 +70,10 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
     if info.get("CFBundleIdentifier") != APP_ID:
         problems.append(f"the app identifier is {info.get('CFBundleIdentifier')!r}, not {APP_ID}")
 
+    # Built for the iPad too, App Store Connect wants every orientation.
+    if info.get("UIDeviceFamily") != [1]:
+        problems.append(f"the app is for the device families {info.get('UIDeviceFamily')}, not [1]")
+
     notice = next(
         (root for root, i in extensions.items() if i.get("CFBundleIdentifier") == NOTICE_ID), None)
     if notice is None:

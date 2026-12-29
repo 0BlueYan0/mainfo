@@ -16,8 +16,11 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
-    TARGETED_DEVICE_FAMILY: "1"
     SWIFT_EMIT_LOC_STRINGS: "YES"
+# XcodeGen gives every target the iPhone and the iPad, whatever the settings of the project say.
+settingGroups:
+  iPhone:
+    TARGETED_DEVICE_FAMILY: "1"
 targets:
   Mainfo:
     type: application
@@ -46,6 +49,7 @@ targets:
           - $(AppIdentifierPrefix)app.ccysoft.mainfo
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared
     settings:
+      groups: [iPhone]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo
       configs:
@@ -87,6 +91,7 @@ targets:
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.notice
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared
     settings:
+      groups: [iPhone]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo.notice
     info:
@@ -106,6 +111,7 @@ targets:
       - target: Mainfo
       - package: MainfoKit
     settings:
+      groups: [iPhone]
       base:
         GENERATE_INFOPLIST_FILE: "YES"
   MainfoUITests:
@@ -115,6 +121,7 @@ targets:
     dependencies:
       - target: Mainfo
     settings:
+      groups: [iPhone]
       base:
         GENERATE_INFOPLIST_FILE: "YES"
 schemes:
