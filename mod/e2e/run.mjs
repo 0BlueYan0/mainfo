@@ -14,13 +14,18 @@
 // the world, at every run. It stops if there are chapters or reward tables that are not its own.
 // Run it without FTB Quests as well: what only other mods do is tested there.
 //
+// Waking the widget needs port 443 on one of 127.0.0.2 to 127.0.0.9, where this test stands in for
+// Apple. Without one, as on macOS or for a user of Linux without the right, the widget is not tested.
+//
 // Build both mods first: ./gradlew build :neoforge-1.21.1:probeJar
 // The second is a probe that stands in for other mods. Run `npm install` in this folder once.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import http2 from 'node:http2';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mineflayer from 'mineflayer';
@@ -100,9 +105,9 @@ let allLogs = '';
 // logs/debug.log starts over at every start.
 let debugLogs = '';
 
-async function startServer() {
+async function startServer(options = []) {
   log = '';
-  const child = spawn(java, ['-Xmx2G', '-XX:ActiveProcessorCount=3', `@${argsFile}`, 'nogui'], { cwd: serverDir });
+  const child = spawn(java, ['-Xmx2G', '-XX:ActiveProcessorCount=3', ...options, `@${argsFile}`, 'nogui'], { cwd: serverDir });
   for (const stream of [child.stdout, child.stderr]) {
     stream.on('data', (data) => { log += data; allLogs += data; });
   }
@@ -731,24 +736,40 @@ async function mapAndNotifications() {
   await stopServer();
 }
 
-/**
- * With a key made up here, which Apple does not know. Nothing may be sent, as that would go to Apple:
- * no test is asked for, and nobody else is there who could cause a notification.
- */
-async function apple() {
-  console.log('-- notifications through Apple');
-  prepare();
+const hosts = 'mainfo-e2e.hosts';
+
+/** The option with which Java finds no other machine by its name, but for those given. */
+function onlyHosts(...others) {
+  fs.writeFileSync(at(hosts), [`127.0.0.1 localhost ${os.hostname()}`, ...others, ''].join('\n'));
+  return `-Djdk.net.hosts.file=${hosts}`;
+}
+
+/** Gives the server a key made up here, which Apple does not know. */
+function installAppleKey() {
   const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
   fs.writeFileSync(at(appleKey), pem);
   fs.appendFileSync(config, `apns-key-file=${appleKey}\napns-key-id=E2EKEY0000\napns-team-id=E2ETEAM000\n`);
+  tokens.push(pem.split('\n')[2]);
+  return pem;
+}
+
+/**
+ * Nothing is sent here: no test is asked for, no widget registers, and nobody else is there who
+ * could cause a notification. If the mod did all the same, it would not find Apple.
+ */
+async function apple() {
+  console.log('-- notifications through Apple');
+  prepare();
+  const pem = installAppleKey();
+  const alone = [onlyHosts()];
   const token = crypto.randomBytes(32).toString('hex');
   const key = crypto.randomBytes(32).toString('base64');
   // It is sent in uppercase once, below.
-  tokens.push(token, token.toUpperCase(), key, pem.split('\n')[2]);
+  tokens.push(token, token.toUpperCase(), key);
   const secrets = (answer) => [token, key].filter((t) => JSON.stringify(answer).toLowerCase().includes(t.toLowerCase()));
 
-  await startServer();
+  await startServer(alone);
   await join('BotA');
   const a = await pair('BotA');
   const get = () => call(a, 'GET', '/api/v1/push');
@@ -787,23 +808,173 @@ async function apple() {
 
   // ---- the owner takes the key away and brings it back ----
   fs.rmSync(at(appleKey));
-  await startServer();
+  await startServer(alone);
   check('the log says once that the key is missing', log.split('Notifications of the iPhone are off: apns-key-file does not exist').length === 2);
   const without = await get();
   check('without the key only Bark is left, and the phone is told', JSON.stringify(without.body.methods) === '["bark"]'
     && !('apns' in without.body) && without.body.state === 'failed' && right(without.body, changed), without.body);
   const late = await put({ method: 'apns', token, key, ...settings });
   check('nothing can be set for Apple then', late.status === 400 && late.body.error === 'bad_request', late);
+  const widget = await call(a, 'PUT', '/api/v1/push/widget', widgetRequest(crypto.randomBytes(32).toString('hex')));
+  check('nor can a widget register', widget.status === 400 && widget.body.error === 'bad_request'
+    && registeredWidgets().length === 0, widget);
   await stopServer();
 
   fs.writeFileSync(at(appleKey), pem);
-  await startServer();
+  await startServer(alone);
   const back = await get();
   check('with the key back it is on again', back.body.state === 'on' && right(back.body, changed) && secrets(back.body).length === 0, back.body);
   check('they can be turned off', (await call(a, 'DELETE', '/api/v1/push')).status === 204 && (await get()).body.state === 'off');
   const left = [token, key].flatMap((t) => filesContaining(at('mainfo'), t));
   check('the token and the key of the phone are deleted', left.length === 0, left);
   await stopServer();
+}
+
+// ---- the widget ----
+
+/** What the app sends, from the sample its own tests use. */
+const widgetRequest = (token) => ({
+  ...JSON.parse(fs.readFileSync(path.join(here, '..', '..', 'protocol', 'samples', 'push-widget-request.json'), 'utf8')), token,
+});
+
+function registeredWidgets() {
+  const file = at('mainfo', 'widgets.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).devices : [];
+}
+
+/** Whether the mod still takes connections. Windows takes seconds to say that it does not. */
+const answers = () => new Promise((done) => {
+  const socket = net.connect(HTTP_PORT, '127.0.0.1');
+  const end = (value) => { socket.destroy(); done(value); };
+  socket.once('connect', () => end(true)).once('error', () => end(false)).setTimeout(1000, () => end(false));
+});
+
+const appleStore = 'mainfo-e2e.p12';
+let fake = null;
+
+/**
+ * Stands in for Apple. The mod only ever connects to Apple's own name, so Java is told that this name
+ * is here, and to trust nothing but the certificate made here: whatever goes wrong, nothing can get to
+ * Apple. Null if there is no address to listen on.
+ */
+async function fakeApple() {
+  const name = 'api.push.apple.com';
+  const password = 'mainfo-e2e';
+  fs.rmSync(at(appleStore), { force: true });
+  execFileSync(java.replace(/java(\.exe)?$/i, 'keytool$1'), ['-genkeypair', '-alias', 'apple', '-keyalg', 'EC',
+    '-groupname', 'secp256r1', '-dname', `CN=${name}`, '-ext', `SAN=dns:${name}`, '-validity', '2',
+    '-storetype', 'PKCS12', '-keystore', at(appleStore), '-storepass', password], { stdio: 'pipe' });
+
+  const wakes = [];
+  const listener = http2.createSecureServer({ pfx: fs.readFileSync(at(appleStore)), passphrase: password }, async (request, response) => {
+    const taken = answers();
+    let body = '';
+    for await (const part of request) body += part;
+    response.writeHead(200).end();
+    wakes.push({ method: request.method, path: request.url, headers: request.headers, body, answers: await taken });
+  });
+  // Not 127.0.0.1, whose port may be in use by something that has nothing to do with this.
+  for (let n = 2; n < 10; n++) {
+    const host = `127.0.0.${n}`;
+    const open = await new Promise((done) => {
+      listener.once('error', () => done(false));
+      listener.listen(443, host, () => done(true));
+    });
+    if (!open) continue;
+    return {
+      wakes,
+      options: [onlyHosts(`${host} ${name}`), `-Djavax.net.ssl.trustStore=${appleStore}`, `-Djavax.net.ssl.trustStorePassword=${password}`],
+      close: () => listener.close(),
+    };
+  }
+  return null;
+}
+
+async function widget() {
+  console.log('-- the widget');
+  prepare();
+  fake = await fakeApple();
+  if (!fake) {
+    console.log('note: port 443 cannot be used here, so the widget is not tested');
+    return;
+  }
+  const { wakes, options } = fake;
+  installAppleKey();
+  const token = crypto.randomBytes(32).toString('hex');
+  tokens.push(token, token.toUpperCase());
+
+  await startServer(options);
+  await join('BotA');
+  const a = await pair('BotA');
+  const put = (body, device = a) => call(device, 'PUT', '/api/v1/push/widget', body);
+  const right = widgetRequest(token);
+  check('a widget needs the token of the phone', (await put(right, null)).status === 401);
+  const refused = [
+    await put({ ...right, topic: 'com.example.other' }),
+    await put({ ...right, environment: 'sandbox' }),
+    await put({ ...right, token: token.slice(1) }),
+    await put({ ...right, token: `${token.slice(0, -4)}/../` }),
+    await put({ topic: right.topic, environment: right.environment }),
+  ];
+  check('a widget Apple could not wake is refused', refused.every((r) => r.status === 400 && r.body.error === 'bad_request')
+    && registeredWidgets().length === 0, refused);
+  const kept = await put({ ...right, token: token.toUpperCase() });
+  check('a widget registers', kept.status === 204 && kept.body === '' && registeredWidgets().map((d) => d.token).join() === token, [kept, registeredWidgets().length]);
+  const push = await call(a, 'GET', '/api/v1/push');
+  const answered = JSON.stringify([push, await call(a, 'GET', '/api/v1/status'), await call(a, 'GET', '/api/v1/events?limit=200')]);
+  check('no answer has its token, and the notifications stay off', push.body.state === 'off' && !answered.toLowerCase().includes(token), push);
+
+  const wanted = { 'apns-push-type': 'widgets', 'apns-topic': `${right.topic}.push-type.widgets`, 'apns-expiration': '0', 'apns-priority': '10' };
+  const isWake = (w) => w?.method === 'POST' && w.path === `/3/device/${token}` && w.body === '{"aps":{"content-changed":true}}'
+    && /^bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(w.headers.authorization)
+    && Object.entries(wanted).every(([k, v]) => w.headers[k] === v);
+  // Those since the last call.
+  const woken = () => wakes.splice(0);
+  const first = async (what) => {
+    await until(() => wakes.length > 0, what).catch(() => {});
+    // Whatever comes right after it is one too many.
+    await sleep(1500);
+    return woken();
+  };
+
+  // ---- somebody comes and goes ----
+  await say('BotA', 'nothing for a widget', 3000);
+  const chat = woken();
+  check('chat wakes no widget', chat.length === 0, chat);
+  await join('BotB');
+  const joined = await first('the widget to be woken');
+  check('a player who joins wakes the widget once', joined.length === 1 && isWake(joined[0]) && joined[0].answers, joined);
+  check('Apple is not told who it was', !/BotA|BotB/.test(JSON.stringify(joined)), joined);
+  await leave('BotB');
+  await leave('BotA');
+  await sleep(1500);
+  const soon = woken();
+  check('the next change waits', soon.length === 0, soon);
+
+  // ---- the server stops and starts ----
+  await stopServer();
+  const stopped = await first('the widget to be woken by the stop');
+  check('the stop wakes it all the same, when the server no longer answers', stopped.length === 1 && isWake(stopped[0]) && !stopped[0].answers, stopped);
+  await startServer(options);
+  const started = await first('the widget to be woken by the start');
+  check('it is still registered, and the start wakes it', started.length === 1 && isWake(started[0]) && started[0].answers, started);
+
+  // ---- the phone is removed ----
+  await join('BotA');
+  clear();
+  await say('BotA', '/mainfo devices');
+  const id = texts(bots.BotA).join('\n').match(/^([0-9a-f]{8}) /m)?.[1];
+  await say('BotA', `/mainfo devices revoke ${id}`);
+  check('a removed phone cannot register', (await put(right)).status === 401);
+  const left = filesContaining(at('mainfo'), token);
+  check('its widget is forgotten', registeredWidgets().length === 0 && left.length === 0, left);
+  woken();
+  await leave('BotA');
+  await stopServer();
+  // The stop would wake any that was left, however short the time since the last one.
+  await sleep(1500);
+  const after = woken();
+  check('nothing wakes it any more', after.length === 0, after);
 }
 
 // ---- quests ----
@@ -1005,13 +1176,14 @@ try {
   await main();
   await mapAndNotifications();
   await apple();
+  await widget();
   await quests();
 
   // ---- what the server log may not contain ----
   const everything = allLogs + debugLogs;
   check('logs/debug.log was read', debugLogs.includes('Mainfo listens on'));
   for (const link of links) check('the pairing link is not in the server log', !everything.includes(link.split('/pair/')[1]));
-  check('no token, cookie, key or address of Bark is in the server log', tokens.length === 11 + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
+  check('no token, cookie, key or address of Bark is in the server log', tokens.length === 11 + (fake ? 4 : 0) + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
   const leaked = ['app-secret', 'game-secret', 'tell-secret', 'w-secret', 'to-everyone-selector', 'offline-secret',
     'unpaired-secret-1', 'unpaired-secret-2', 'for-the-new-owner', 'random-secret-', 'sorted-secret-',
     'cancel-command-secret', 'chance-secret-', 'typed-secret', 'later-secret',
@@ -1030,7 +1202,8 @@ try {
   for (const list of ['ops.json', 'whitelist.json', 'banned-players.json']) fs.writeFileSync(at(list), '[]\n');
   fs.rmSync(installed, { force: true });
   fs.rmSync(installedProbe, { force: true });
-  fs.rmSync(at(appleKey), { force: true });
+  fake?.close();
+  for (const name of [appleKey, hosts, appleStore]) fs.rmSync(at(name), { force: true });
   fs.rmSync(datapack, { recursive: true, force: true });
   fs.rmSync(at('mainfo', 'devices.json.tmp'), { recursive: true, force: true });
   console.log(failures ? `FAILED ${failures}` : 'ALL PASS');

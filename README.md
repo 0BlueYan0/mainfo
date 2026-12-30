@@ -15,6 +15,7 @@ Mainfo is in development and has no release yet.
 - The BlueMap of the server, with the players on it
 - The quests of FTB Quests, laid out like in the game, with the progress of your team
 - Notifications while the app is closed, from the app itself or through [Bark](https://bark.day.app)
+- A widget with who is online and what happened last
 - A demo that works without a server
 - NeoForge 1.21.1 servers and iPhones with iOS 18 or later
 
@@ -22,7 +23,7 @@ Forge 1.18.2, Forge 1.20.1, Fabric 1.20.1 and Android come later.
 
 ## Player heads
 
-The app downloads the heads of players from [MCHeads](https://mc-heads.net), a third-party website. The website sees the IP address of the phone and which skins are asked for. It does not get player names, UUIDs or the address of your server.
+The app and its widget download the heads of players from [MCHeads](https://mc-heads.net), a third-party website. The website sees the IP address of the phone and which skins are asked for. It does not get player names, UUIDs or the address of your server.
 
 ## Map
 
@@ -80,7 +81,7 @@ They need a key of the Apple developer account that signed the app. A key of ano
    apns-team-id=ABCDE12345
    ```
 
-   If you have built the app with your own bundle ID, set `apns-topic` to it as well. A build you upload to TestFlight yourself also needs `MAINFO_PUSH_ENVIRONMENT = production` in `ios/Config/Mainfo.xcconfig`, which the scripts for Xcode Cloud set. Leave it empty for an app that Xcode puts on your phone, and use Bark there. The scripts for Xcode Cloud also check the bundle IDs of the app and its extension, so change `APP_ID` and `NOTICE_ID` in `ios/ci_scripts/check_ipa.py` too.
+   If you have built the app with your own bundle ID, set `apns-topic` to it as well. A build you upload to TestFlight yourself also needs `MAINFO_PUSH_ENVIRONMENT = production` in `ios/Config/Mainfo.xcconfig`, which the scripts for Xcode Cloud set. Leave it empty for an app that Xcode puts on your phone, and use Bark there. The scripts for Xcode Cloud also check the bundle IDs and Keychain groups of the app and its two extensions. So change `APP_ID`, `NOTICE_ID` and `WIDGET_ID` in `ios/ci_scripts/check_ipa.py` too, and in `ios/project.yml` the first Keychain group of each of the three, which has to be its bundle ID. Then run `xcodegen generate` in `ios/` and commit the files it changes.
 4. Turn on the notifications in the app.
 
 **Never put the `.p8` file into a modpack, a world download or anything else that players get.** With it anybody can send notifications in the name of your app. If it gets out, revoke it on the same page and make a new one.
@@ -102,6 +103,24 @@ They need a key of the Apple developer account that signed the app. A key of ano
 ### Stopping them without the app
 
 Run `/mainfo devices` in the game and revoke the phone with `/mainfo devices revoke <id>`.
+
+## Widget
+
+The widget shows who is online and what happened last: deaths, advancements, finished quests, and the server starting or stopping. Chat and private messages are never on it. It needs an app from TestFlight or one you have built yourself, as the unsigned IPA has no widget.
+
+1. Open the app once after installing or updating it, so that the widget knows your servers.
+2. Touch and hold the background of the Home Screen, tap the Edit button at the top, then Add Widget, and look for Mainfo. There is a small and a medium one.
+3. The widget shows the same server as the app. For another one, touch and hold the widget, tap Edit Widget and choose the server.
+
+### When it updates
+
+- **By itself.** It asks for an update every 30 minutes. iOS decides when it gets one: Apple speaks of 40 to 70 a day for a widget that is looked at often.
+- **With the app.** Whenever you open or leave it.
+- **When something changes on the server.** This needs iOS 26 or later and what the [notifications of the iPhone](#notifications-of-the-iphone) need: an app from TestFlight and the push key on the server. The notifications themselves can be off. The server then asks Apple to update the widget when a player joins, leaves, dies, earns an advancement or finishes a quest, and when the server starts. That is at most once every 5 minutes, and once more when the server stops. Apple learns which phone to wake, but not what has changed. If you add the key when the widget is already there, it can take 6 hours or longer before this starts.
+
+Apple does not promise that such an update arrives, or when. There is a [report](https://github.com/simonbs/AppleFeedback/tree/main/FB24662058) from a beta of iOS 27 that a widget which is on the screen at that moment often changes only after the phone was locked and unlocked.
+
+A server that crashes or loses its connection cannot tell anybody, so the widget finds out only when it next asks. If nothing answers at all, not even a proxy in front of the server, the widget usually keeps what it showed at first. It shows the server as offline if there is still no answer 10 minutes or more later.
 
 ## Building
 

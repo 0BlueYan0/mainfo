@@ -17,6 +17,7 @@ Mainfo 還在開發，目前沒有可以下載的版本。
 - 伺服器的 BlueMap 地圖與玩家位置
 - FTB Quests 的任務書與自己隊伍的進度，排列跟遊戲裡一樣
 - App 關著時也收得到通知，由 App 自己顯示，或透過 [Bark](https://bark.day.app)
+- 桌面小工具，顯示誰在線與最近發生的事
 - 沒有伺服器也能看的示範
 - 支援 NeoForge 1.21.1 伺服器與 iOS 18 以上的 iPhone
 
@@ -24,7 +25,7 @@ Forge 1.18.2、Forge 1.20.1、Fabric 1.20.1 與 Android 之後再加。
 
 ## 玩家頭像
 
-App 從第三方網站 [MCHeads](https://mc-heads.net) 下載玩家的頭像。這個網站看得到手機的 IP 位址與查了哪些外觀，不會收到玩家名稱、UUID 或你的伺服器網址。
+App 與小工具從第三方網站 [MCHeads](https://mc-heads.net) 下載玩家的頭像。這個網站看得到手機的 IP 位址與查了哪些外觀，不會收到玩家名稱、UUID 或你的伺服器網址。
 
 ## 地圖
 
@@ -82,7 +83,7 @@ Mainfo 的資料以純文字存在伺服器的 `mainfo/` 資料夾。能打開�
    apns-team-id=ABCDE12345
    ```
 
-   自己建置 App 而且換過 Bundle ID 的話，`apns-topic` 也要改成一樣的。自己上傳到 TestFlight 時還要在 `ios/Config/Mainfo.xcconfig` 設定 `MAINFO_PUSH_ENVIRONMENT = production`，用 Xcode Cloud 的話腳本會設好。用 Xcode 直接裝到手機的 App 就留空，改用 Bark。Xcode Cloud 的腳本也會檢查 App 與擴充的 Bundle ID，所以 `ios/ci_scripts/check_ipa.py` 裡的 `APP_ID` 與 `NOTICE_ID` 也要改。
+   自己建置 App 而且換過 Bundle ID 的話，`apns-topic` 也要改成一樣的。自己上傳到 TestFlight 時還要在 `ios/Config/Mainfo.xcconfig` 設定 `MAINFO_PUSH_ENVIRONMENT = production`，用 Xcode Cloud 的話腳本會設好。用 Xcode 直接裝到手機的 App 就留空，改用 Bark。Xcode Cloud 的腳本也會檢查 App 與兩個擴充的 Bundle ID 與鑰匙圈群組，所以 `ios/ci_scripts/check_ipa.py` 裡的 `APP_ID`、`NOTICE_ID` 與 `WIDGET_ID` 也要改，`ios/project.yml` 裡三者各自的第一個鑰匙圈群組也要改成自己的 Bundle ID。改完在 `ios/` 執行 `xcodegen generate`，把它改到的檔一起 commit。
 4. 在 App 裡開啟通知。
 
 **不要把 `.p8` 檔放進模組包、世界下載檔或任何玩家拿得到的東西。** 拿到的人可以用你的 App 的名義送通知。外流的話，在同一個網頁撤銷，再建一把新的。
@@ -104,6 +105,24 @@ Mainfo 的資料以純文字存在伺服器的 `mainfo/` 資料夾。能打開�
 ### 不用 App 停掉通知
 
 在遊戲裡用 `/mainfo devices` 找到那支手機，再用 `/mainfo devices revoke <id>` 撤銷。
+
+## 小工具
+
+小工具顯示誰在線，以及最近發生的死亡、成就、任務完成與伺服器開關。聊天與私訊不會出現在上面。App 要來自 TestFlight 或自己建置，未簽署的 IPA 沒有小工具。
+
+1. 安裝或更新 App 之後先打開一次，小工具才知道你有哪些伺服器。
+2. 按住主畫面的空白處，點最上方的「編輯」按鈕，再點「加入小工具」，找到 Mainfo。有小與中兩種大小。
+3. 小工具顯示的伺服器跟 App 一樣。要看別台的話，按住小工具，點「編輯小工具」再選伺服器。
+
+### 什麼時候更新
+
+- **定時更新。** 小工具每 30 分鐘要求更新一次，什麼時候真的更新由 iOS 決定。Apple 的說法是常看的小工具一天約 40 到 70 次。
+- **打開或離開 App 時。**
+- **伺服器有變化時。** 手機要 iOS 26 以上，其他條件跟 [iPhone 通知](#iphone-通知)一樣，App 要來自 TestFlight，伺服器要放推播金鑰。通知本身可以不開。有玩家上線、離線、死亡、得到成就或完成任務，以及伺服器啟動時，伺服器會請 Apple 更新小工具，最快 5 分鐘一次，伺服器關閉時再多一次。Apple 知道要叫醒哪支手機，不知道發生了什麼事。先放了小工具才放金鑰的話，可能要等 6 小時以上才會開始。
+
+Apple 不保證這種更新送得到，也不保證多快。有人[回報](https://github.com/simonbs/AppleFeedback/tree/main/FB24662058) iOS 27 的測試版，當下正顯示在螢幕上的小工具常常要等手機鎖定再解鎖才會變。
+
+伺服器當掉或斷線時沒辦法通知任何人，小工具要等下一次更新才會知道。完全沒有回應時（連伺服器前面的代理都沒有回應），小工具通常會先保留原本的畫面，10 分鐘以上之後還是沒有回應才顯示離線。
 
 ## 建置
 
