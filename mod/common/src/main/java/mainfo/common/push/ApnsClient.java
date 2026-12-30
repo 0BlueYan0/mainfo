@@ -81,10 +81,11 @@ public final class ApnsClient {
                 thread.setDaemon(true);
                 return thread;
             });
-    /** Guarded by this, as are the two below. */
+    /** Guarded by this, as are the three below. */
     private HttpClient http;
     private Token token;
     private Long said;
+    private Long saidOfWidgets;
 
     /** @param environment {@code production} or {@code sandbox} */
     public ApnsClient(ApnsKey key, String topic, String environment, Clock clock) {
@@ -153,7 +154,7 @@ public final class ApnsClient {
      * @param expiration in seconds since 1970, after which Apple drops it
      */
     Result send(String device, String collapseId, long expiration, byte[] payload) {
-        return post(device, payload, request -> request
+        return post(device, payload, false, request -> request
                 .header("apns-topic", topic)
                 .header("apns-push-type", "alert")
                 .header("apns-priority", "10")
@@ -166,14 +167,15 @@ public final class ApnsClient {
      * also asks by itself.
      */
     Result wakeWidgets(String device) {
-        return post(device, WIDGET, request -> request
+        return post(device, WIDGET, true, request -> request
                 .header("apns-topic", topic + ".push-type.widgets")
                 .header("apns-push-type", "widgets")
                 .header("apns-priority", "10")
                 .header("apns-expiration", "0"));
     }
 
-    private Result post(String device, byte[] payload, Consumer<HttpRequest.Builder> headers) {
+    private Result post(
+            String device, byte[] payload, boolean widgets, Consumer<HttpRequest.Builder> headers) {
         if (!DEVICE_TOKEN.matcher(device).matches()) {
             return Result.REFUSED;
         }
@@ -221,8 +223,9 @@ public final class ApnsClient {
                 }
             }
             Result result = result(status, reason);
-            if (result == Result.OWNER) {
-                say(status, reason);
+            // Nobody notices a widget which is not woken, so every refusal of that is said.
+            if (result == Result.OWNER || widgets && result == Result.REFUSED) {
+                say(widgets, result, status, reason);
             }
             return result;
         }
@@ -257,13 +260,21 @@ public final class ApnsClient {
         }
     }
 
-    private synchronized void say(int status, String reason) {
+    /** Each on its own, as one can be refused while the other is taken. */
+    private synchronized void say(boolean widgets, Result result, int status, String reason) {
         long now = nanos.getAsLong();
-        if (said == null || now - said >= SAY_AGAIN.toNanos()) {
-            said = now;
-            LOG.warn("Apple refuses the notifications of the iPhone with {} {}. Check the settings"
-                    + " that start with apns-.", status, reason);
+        Long last = widgets ? saidOfWidgets : said;
+        if (last != null && now - last < SAY_AGAIN.toNanos()) {
+            return;
         }
+        if (widgets) {
+            saidOfWidgets = now;
+        } else {
+            said = now;
+        }
+        LOG.warn("Apple refuses {} of the iPhone with {} {}.{}",
+                widgets ? "to wake the widgets" : "the notifications", status, reason,
+                result == Result.OWNER ? " Check the settings that start with apns-." : "");
     }
 
     /** The current provider token, made anew after 50 minutes by either clock. */

@@ -216,6 +216,37 @@ class ApnsClientTest {
         assertFalse(log.contains(TOKEN) || log.contains(providerToken(0)), log);
     }
 
+    /** Nobody notices a widget which is not woken, so every refusal of these is said. */
+    @Test
+    void aWidgetWhichAppleDoesNotWakeIsSaidOnItsOwn() {
+        apple.always(TOKEN, 400, "BadExpirationDate");
+        assertEquals("", logged(this::send));
+        String log = logged(() -> assertEquals(Result.REFUSED, client.wakeWidgets(TOKEN)));
+        assertTrue(log.contains("wake the widgets of the iPhone with 400 BadExpirationDate."), log);
+        // It is nothing the owner has set.
+        assertFalse(log.contains("apns-"), log);
+        assertFalse(log.contains(TOKEN), log);
+        assertEquals("", logged(() -> client.wakeWidgets(TOKEN)));
+
+        apple.always(TOKEN, 403, "TopicDisallowed");
+        log = logged(this::send);
+        assertTrue(log.contains("the notifications of the iPhone with 403 TopicDisallowed."), log);
+        assertEquals("", logged(() -> client.wakeWidgets(TOKEN)));
+        pass(Duration.ofHours(1));
+        log = logged(() -> client.wakeWidgets(TOKEN));
+        assertTrue(log.contains("the widgets of the iPhone with 403 TopicDisallowed. Check"), log);
+        assertFalse(log.contains("notifications"), log);
+
+        // It is no refusal if the widget is gone or Apple has trouble.
+        for (String answer : new String[] {
+            "410 Unregistered", "429 TooManyRequests", "503 ServiceUnavailable"
+        }) {
+            pass(Duration.ofHours(1));
+            apple.always(TOKEN, Integer.parseInt(answer.substring(0, 3)), answer.substring(4));
+            assertEquals("", logged(() -> client.wakeWidgets(TOKEN)), answer);
+        }
+    }
+
     @Test
     void onlyAPlainReasonIsLogged() {
         for (String reason : new String[] {"Bad\\nThing " + TOKEN, "x".repeat(65), ""}) {
