@@ -22,18 +22,25 @@ SHARED_GROUP = "app.ccysoft.mainfo.shared"
 SERVERS_GROUP = "app.ccysoft.mainfo.servers"
 
 
+# Without the first every death and advancement silently stays in English, and without the others
+# everything else does.
+TABLES = [
+    "game-text.zh-Hant.json", "en.lproj/Localizable.strings", "zh-Hant.lproj/Localizable.strings"]
+
+
 class Extension(NamedTuple):
     owner: str
     identifier: str
     groups: list
-    required: bool
+    # What it needs of its own, as an extension cannot use what is in the app.
+    tables: list
 
 
 # By the name in PlugIns, after which the file with its entitlements is called too.
 EXTENSIONS = {
     "MainfoNotice.appex": Extension(
-        "notification extension", NOTICE_ID, [NOTICE_ID, SHARED_GROUP], True),
-    "MainfoWidget.appex": Extension("widget", WIDGET_ID, [WIDGET_ID, SERVERS_GROUP], False),
+        "notification extension", NOTICE_ID, [NOTICE_ID, SHARED_GROUP], []),
+    "MainfoWidget.appex": Extension("widget", WIDGET_ID, [WIDGET_ID, SERVERS_GROUP], TABLES),
 }
 # The same names "Package the IPA" of the ios workflow looks for.
 TEST_DATA = re.compile(r"/samples/|stream\.txt|event-[a-z-]+\.json")
@@ -103,8 +110,7 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
     present = {name: known for name, known in EXTENSIONS.items() if name in extensions}
     for name, known in EXTENSIONS.items():
         if name not in present:
-            if known.required:
-                problems.append(f"there is no {known.owner} {known.identifier} in PlugIns")
+            problems.append(f"there is no {known.owner} {known.identifier} in PlugIns")
         elif extensions[name].get("CFBundleIdentifier") != known.identifier:
             problems.append(
                 f"the identifier of the {known.owner} is "
@@ -159,9 +165,10 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
     test_data = [name for name in names if TEST_DATA.search(name)]
     if test_data:
         problems.append(f"the build contains test data: {', '.join(test_data[:5])}")
-    # Without the table every death and advancement silently stays in English.
-    if app + "game-text.zh-Hant.json" not in names:
-        problems.append("the build lacks game-text.zh-Hant.json")
+    for owner, root, tables in (
+            ("app", app, TABLES),
+            *((known.owner, roots[name], known.tables) for name, known in present.items())):
+        problems += [f"the {owner} lacks {table}" for table in tables if root + table not in names]
 
     # Without the key App Store Connect holds the build back until somebody answers by hand.
     if info.get("ITSAppUsesNonExemptEncryption") is not False:

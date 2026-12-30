@@ -20,6 +20,8 @@ NOTICE = APP + "PlugIns/MainfoNotice.appex/"
 WIDGET = APP + "PlugIns/MainfoWidget.appex/"
 
 MANIFEST = plistlib.dumps({"NSPrivacyAccessedAPITypes": []})
+TABLES = [
+    "game-text.zh-Hant.json", "en.lproj/Localizable.strings", "zh-Hant.lproj/Localizable.strings"]
 
 
 def good_app_info():
@@ -37,17 +39,23 @@ def good_notice_info():
     return {"CFBundleIdentifier": "app.ccysoft.mainfo.notice", "CFBundleVersion": BUILD}
 
 
+def good_widget_info():
+    return {"CFBundleIdentifier": "app.ccysoft.mainfo.widget", "CFBundleVersion": BUILD}
+
+
 class Ipa:
     """A signed IPA that passes every check, for a test to break in one place."""
 
     def __init__(self):
         self.app_info = good_app_info()
         self.notice_info = good_notice_info()
+        self.widget_info = good_widget_info()
         self.files = {
             APP + "PrivacyInfo.xcprivacy": MANIFEST,
             APP + "Assets.car": b"x",
-            APP + "game-text.zh-Hant.json": b"{}",
             NOTICE + "PrivacyInfo.xcprivacy": MANIFEST,
+            WIDGET + "PrivacyInfo.xcprivacy": MANIFEST,
+            **{bundle + table: b"{}" for bundle in (APP, WIDGET) for table in TABLES},
         }
         self.app_entitlements = {
             "aps-environment": "production",
@@ -61,22 +69,21 @@ class Ipa:
             "keychain-access-groups": [
                 "TEAM.app.ccysoft.mainfo.notice", "TEAM.app.ccysoft.mainfo.shared"],
         }
-        self.widget_info = None
-        self.widget_entitlements = None
-
-    def add_widget(self):
-        self.widget_info = {"CFBundleIdentifier": "app.ccysoft.mainfo.widget", "CFBundleVersion": BUILD}
         self.widget_entitlements = {
             "get-task-allow": False,
             "keychain-access-groups": [
                 "TEAM.app.ccysoft.mainfo.widget", "TEAM.app.ccysoft.mainfo.servers"],
         }
-        self.files[WIDGET + "PrivacyInfo.xcprivacy"] = MANIFEST
 
     def drop_notice(self):
         self.notice_info = None
         self.notice_entitlements = None
         self.files = {k: v for k, v in self.files.items() if not k.startswith(NOTICE)}
+
+    def drop_widget(self):
+        self.widget_info = None
+        self.widget_entitlements = None
+        self.files = {k: v for k, v in self.files.items() if not k.startswith(WIDGET)}
 
     def write(self, folder):
         ipa = folder / "Mainfo.ipa"
@@ -136,12 +143,11 @@ class CheckTests(unittest.TestCase):
         self.ipa.notice_info["CFBundleIdentifier"] = "app.ccysoft.mainfo.other"
         self.assertOnly("identifier of the notification extension is 'app.ccysoft.mainfo.other'")
 
-    def test_a_complete_widget_passes(self):
-        self.ipa.add_widget()
-        self.assertEqual(self.problems(), [])
+    def test_a_missing_widget_is_named(self):
+        self.ipa.drop_widget()
+        self.assertOnly("no widget app.ccysoft.mainfo.widget")
 
     def test_the_identifier_of_the_widget(self):
-        self.ipa.add_widget()
         self.ipa.widget_info["CFBundleIdentifier"] = "app.ccysoft.mainfo.other"
         self.assertOnly("identifier of the widget is 'app.ccysoft.mainfo.other'")
 
@@ -154,8 +160,9 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("unknown extension Extensions/MainfoWidget.appex")
 
     def test_an_extension_that_does_not_say_what_it_is(self):
-        self.ipa.files[APP + "PlugIns/MainfoWidget.appex/MainfoWidget"] = b"x"
-        self.assertOnly("unknown extension PlugIns/MainfoWidget.appex")
+        self.ipa.drop_widget()
+        self.ipa.files[WIDGET + "MainfoWidget"] = b"x"
+        self.assertOnly("unknown extension PlugIns/MainfoWidget.appex", "no widget")
 
     def test_the_app_has_to_know_that_it_can_be_reached(self):
         for value in ("", "sandbox", None):
@@ -183,7 +190,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("Keychain groups of the notification extension")
 
     def test_the_widget_reads_the_servers_and_nothing_else(self):
-        self.ipa.add_widget()
         groups = self.ipa.widget_entitlements["keychain-access-groups"]
         for one_more in ("TEAM.app.ccysoft.mainfo", "TEAM.app.ccysoft.mainfo.shared"):
             self.ipa.widget_entitlements["keychain-access-groups"] = groups + [one_more]
@@ -192,7 +198,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("Keychain groups of the widget")
 
     def test_the_groups_belong_to_one_extension(self):
-        self.ipa.add_widget()
         ipa = self.ipa
         ipa.notice_entitlements, ipa.widget_entitlements = (
             ipa.widget_entitlements, ipa.notice_entitlements)
@@ -216,7 +221,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("get-task-allow of the notification extension")
 
     def test_a_debuggable_widget(self):
-        self.ipa.add_widget()
         self.ipa.widget_entitlements["get-task-allow"] = True
         self.assertOnly("get-task-allow of the widget")
 
@@ -225,7 +229,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("entitlements of the notification extension were not read")
 
     def test_a_widget_nobody_read_the_entitlements_of(self):
-        self.ipa.add_widget()
         self.ipa.widget_entitlements = None
         self.assertOnly("entitlements of the widget were not read")
 
@@ -238,7 +241,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("notification extension has no PrivacyInfo.xcprivacy")
 
     def test_a_widget_without_privacy_manifest(self):
-        self.ipa.add_widget()
         del self.ipa.files[WIDGET + "PrivacyInfo.xcprivacy"]
         self.assertOnly("widget has no PrivacyInfo.xcprivacy")
 
@@ -275,7 +277,6 @@ class CheckTests(unittest.TestCase):
         self.assertOnly("build number of the notification extension")
 
     def test_the_build_number_of_the_widget(self):
-        self.ipa.add_widget()
         self.ipa.widget_info["CFBundleVersion"] = "1"
         self.assertOnly("build number of the widget")
 
@@ -291,15 +292,12 @@ class CheckTests(unittest.TestCase):
         self.ipa.files[APP + "event-join.json"] = b"x"
         self.assertOnly("test data")
 
-    def test_a_missing_game_text(self):
-        del self.ipa.files[APP + "game-text.zh-Hant.json"]
-        self.assertOnly("game-text.zh-Hant.json")
-
-    def test_the_game_text_of_a_widget_is_no_use_to_the_app(self):
-        self.ipa.add_widget()
-        self.ipa.files[WIDGET + "game-text.zh-Hant.json"] = self.ipa.files.pop(
-            APP + "game-text.zh-Hant.json")
-        self.assertOnly("game-text.zh-Hant.json")
+    def test_every_table_of_the_app_and_of_the_widget(self):
+        for bundle, owner in ((APP, "app"), (WIDGET, "widget")):
+            for table in TABLES:
+                data = self.ipa.files.pop(bundle + table)
+                self.assertOnly(f"the {owner} lacks {table}")
+                self.ipa.files[bundle + table] = data
 
     def test_no_word_on_encryption(self):
         del self.ipa.app_info["ITSAppUsesNonExemptEncryption"]
@@ -318,6 +316,7 @@ class CheckTests(unittest.TestCase):
         self.ipa.app_info = None
         self.ipa.files = {}
         self.ipa.drop_notice()
+        self.ipa.drop_widget()
         self.assertOnly("Payload")
 
     def run_script(self):

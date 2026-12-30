@@ -34,20 +34,13 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.name = name
     }
 
-    /// Three have a seat each. With more, the third seat is for how many do not fit.
-    private static func seats(_ online: [Player]) -> [Player] {
-        online.prefix(online.count > 3 ? 2 : 3).map {
-            Player(uuid: $0.uuid, name: WidgetWords.clipped($0.name))
-        }
-    }
-
     mutating func refresh(_ status: ServerStatus, _ page: [ServerEvent]?) {
         name = status.server.name
         // Nobody sits there twice, whatever the server says.
         var seen: Set<UUID> = []
         let people = status.online.filter { seen.insert($0.uuid).inserted }
         online = people.count
-        seats = Self.seats(people)
+        seats = people.prefix(3).map { Player(uuid: $0.uuid, name: WidgetWords.clipped($0.name)) }
         var players = names.union(status.online.map(\.name))
         if let page {
             events = Self.latest(page, over: events ?? [])

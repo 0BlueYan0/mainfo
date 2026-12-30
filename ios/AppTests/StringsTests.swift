@@ -1,17 +1,18 @@
 import XCTest
 
 final class StringsTests: XCTestCase {
-    private var app: URL {
-        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: "App")
+    private var ios: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     }
+
+    private var app: URL { ios.appending(path: "App") }
 
     /// The literals SwiftUI looks up: the first argument of the views and modifiers used here,
     /// and everything inside a member that returns a `LocalizedStringKey`.
     private func keysUsed(in source: String) throws -> [String] {
         let literal = #""((?:\\\((?:[^()]|\([^()]*\))*\)|\\.|[^"\\])*)""#
         let calls =
-            #"(?:\b(?:Text|Button|Label|TextField|Menu|Picker|Toggle|ContentUnavailableView)\(|\.(?:navigationTitle|accessibilityLabel|accessibilityHint|alert)\(|String\(localized: )\s*"#
+            #"(?:\b(?:Text|Button|Label|TextField|Menu|Picker|Toggle|ContentUnavailableView)\(|\.(?:navigationTitle|accessibilityLabel|accessibilityHint|alert|configurationDisplayName)\(|String\(localized: |\b(?:LocalizedStringResource|TypeDisplayRepresentation) = |\b(?:Parameter|DisplayRepresentation)\(title: )\s*"#
         var found = try captures(calls + literal, in: source)
         // Members are closed by the first brace at their own indentation.
         for block in try captures(#"(?m)^( *)[^\n]*(?:var \w+|func \w+\([^)]*\))(?:: | -> )LocalizedStringKey \{((?s:.*?))\n\1\}"#, in: source, group: 2) {
@@ -27,18 +28,26 @@ final class StringsTests: XCTestCase {
         }
     }
 
+    private func keysUsed(inFilesOf folder: URL) throws -> Set<String> {
+        var used: Set<String> = []
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        where file.pathExtension == "swift" {
+            used.formUnion(try keysUsed(in: String(contentsOf: file, encoding: .utf8)))
+        }
+        return used
+    }
+
     func testEveryKeyUsedInTheCodeIsInTheCatalog() throws {
         let data = try Data(contentsOf: app.appending(path: "Localizable.xcstrings"))
         let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let keys = try XCTUnwrap(catalog["strings"] as? [String: Any]).keys
-        var used: Set<String> = []
-        for file in try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
-        where file.pathExtension == "swift" {
-            used.formUnion(try keysUsed(in: String(contentsOf: file, encoding: .utf8)))
-        }
+        let used = try keysUsed(inFilesOf: app)
         // A scan that stopped matching would pass without looking at anything.
         XCTAssertGreaterThan(used.count, 45)
-        for key in used {
+        // What the system shows of the widget. A name of a server is all there is to one of them.
+        let widget = try keysUsed(inFilesOf: ios.appending(path: "Widget")).subtracting([#"\(name)"#])
+        XCTAssertEqual(widget, ["Players online", "Same as the app", "Server"])
+        for key in used.union(widget) {
             // An interpolation becomes a format specifier in the catalog.
             let parts = key.split(
                 separator: #/\\\((?:[^()]|\([^()]*\))*\)/#, omittingEmptySubsequences: false)
@@ -52,8 +61,6 @@ final class StringsTests: XCTestCase {
 
     /// Reads the catalogs from the source folder: a build keeps only one table per language.
     func testEveryStringHasBothLanguages() throws {
-        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: "App")
         for name in ["Localizable.xcstrings", "InfoPlist.xcstrings"] {
             let data = try Data(contentsOf: app.appending(path: name))
             let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

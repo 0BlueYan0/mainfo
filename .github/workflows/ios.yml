@@ -124,8 +124,14 @@ jobs:
           mkdir -p out/Payload
           cp -R build/device/Build/Products/Release-iphoneos/Mainfo.app out/Payload/
           # Whoever signs this has no key for its notifications, and a free account only has room
-          # for a few identifiers. It is built all the same, to know that it can be.
+          # for a few identifiers. They are built all the same, to know that they can be.
+          ls -R out/Payload/Mainfo.app/PlugIns
           test -f out/Payload/Mainfo.app/PlugIns/MainfoNotice.appex/Info.plist
+          widget=out/Payload/Mainfo.app/PlugIns/MainfoWidget.appex
+          for file in Info.plist PrivacyInfo.xcprivacy game-text.zh-Hant.json \
+            en.lproj/Localizable.strings zh-Hant.lproj/Localizable.strings; do
+            test -f "$widget/$file"
+          done
           rm -r out/Payload/Mainfo.app/PlugIns
           (cd out && zip -qry Mainfo-unsigned.ipa Payload)
           unzip -l out/Mainfo-unsigned.ipa

@@ -32,6 +32,7 @@ targets:
       - path: Widget/WidgetFetch.swift
       - path: Widget/WidgetSchedule.swift
       - path: Widget/WidgetSnapshot.swift
+      - path: Widget/WidgetView.swift
       - path: Widget/WidgetWords.swift
       # The Chinese of deaths and advancements, shared with the mod. Release builds need it too.
       - path: ../protocol/game-text.zh-Hant.json
@@ -43,6 +44,7 @@ targets:
     dependencies:
       - package: MainfoKit
       - target: MainfoNotice
+      - target: MainfoWidget
     entitlements:
       path: Config/Mainfo.entitlements
       properties:
@@ -111,6 +113,48 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NoticeService
+  # Who is online, on the Home Screen.
+  MainfoWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: App/Drawing.swift
+      - path: App/EventWords.swift
+      - path: App/GameText.swift
+      - path: App/HeadDownload.swift
+      - path: App/Heads.swift
+      - path: App/Icon.swift
+      - path: App/KeychainGroup.swift
+      - path: App/Palette.swift
+      - path: App/SVGPath.swift
+      - path: App/SharedServers.swift
+      # The words of the app, all of them: a table cannot be put together from two.
+      - path: App/Localizable.xcstrings
+      - path: ../protocol/game-text.zh-Hant.json
+        buildPhase: resources
+    dependencies:
+      - package: MainfoKit
+    entitlements:
+      path: Config/MainfoWidget.entitlements
+      properties:
+        # Not the group of the app, nor the one with the keys of the notifications.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.widget
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.servers
+    settings:
+      groups: [iPhone]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ccysoft.mainfo.widget
+    info:
+      path: Config/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Mainfo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, zh-Hant]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   MainfoTests:
     type: bundle.unit-test
     platform: iOS

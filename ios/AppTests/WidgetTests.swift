@@ -241,6 +241,198 @@ final class WidgetWordsTests: XCTestCase {
         }
     }
 
+    // MARK: Where a line ends
+
+    /// As wide as in the font of a widget, about: a Chinese character is a square.
+    private func fits(_ squares: Double) -> (String) -> Bool {
+        { text in
+            text.reduce(0) { $0 + ($1 == " " ? 0.27 : $1.isASCII ? 0.6 : 1) } <= squares
+        }
+    }
+
+    private func lines(_ line: WidgetLine, small: Bool = false) -> String {
+        line.lines(small: small, fits: fits(small ? 6.4 : 7.6))
+    }
+
+    /// The second line starts with a word, where the system would leave one character alone.
+    func testChineseGoesOnWithAWord() {
+        let sentences: [(key: String, args: [String], long: String, short: String)] = [
+            ("death.attack.explosion.player", ["Sam", "Creeper"], "Sam 被苦力怕\n炸死了", "苦力怕"),
+            ("death.fell.accident.generic", ["Sam"], "Sam 從高處\n摔下來", "從高處摔下來"),
+            ("death.attack.player", ["Sam", "Alex"], "Sam 被 Alex\n殺死了", "被 Alex\n殺死了"),
+            (
+                "death.attack.fallingStalactite", ["Sam"], "Sam 被掉下來的\n鐘乳石刺死了",
+                "被掉下來的\n鐘乳石刺死了"
+            ),
+            ("death.attack.inFire", ["Sam"], "Sam 在火裡\n被燒死了", "在火裡\n被燒死了"),
+            // Too long to end where a word does.
+            (
+                "death.attack.cactus.player", ["Sam", "Zombie"], "Sam 想逃離殭屍時撞上仙人掌",
+                "想逃離殭屍時\n撞上仙人掌"
+            ),
+            ("death.attack.trident", ["Sam", "Drowned"], "Sam 被沉屍\n用三叉戟刺死了", "沉屍"),
+            ("death.attack.drown", ["Sam"], "Sam 溺死了", "溺死了"),
+        ]
+        for (key, args, long, short) in sentences {
+            let line = line(death(args.joined(separator: " by "), key: key, args: args))
+            XCTAssertEqual(lines(line), long, key)
+            XCTAssertEqual(lines(line, small: true), short, key)
+        }
+        // As much as fits on the first line.
+        let breath = line(
+            death("Sam by Dragon", key: "death.attack.dragonBreath.player", args: ["Sam", "Alex"]))
+        XCTAssertEqual(breath.lines(small: true, fits: fits(8)), "被 Alex 用龍息\n燒死了")
+        XCTAssertEqual(breath.lines(small: true, fits: fits(6.4)), "被 Alex\n用龍息燒死了")
+    }
+
+    func testATitleStaysInOnePiece() {
+        func quest(_ title: String, _ name: String = "Alex") -> WidgetLine {
+            line(event(#"{"seq":1,"time":0,"type":"quest","player":{"uuid":"\#(Fixtures.sam.uuid)","name":"\#(name)"},"text":"\#(title)"}"#))
+        }
+        XCTAssertEqual(lines(quest("第一台機器")), "Alex 完成\n第一台機器")
+        XCTAssertEqual(lines(quest("第一台機器"), small: true), "第一台機器")
+        XCTAssertEqual(lines(quest("第一台", "Al")), "Al 完成第一台")
+        // In the middle, if it is too long for a line of its own.
+        XCTAssertEqual(lines(quest("第一台大型機器"), small: true), "第一台大\n型機器")
+        XCTAssertEqual(lines(quest("一座自動化鋼鐵工廠")), "Alex 完成一座自動化鋼鐵工廠")
+        // With spaces the system knows where a word ends.
+        XCTAssertEqual(lines(quest("Build the first machine"), small: true), "Build the first machine")
+        XCTAssertEqual(lines(quest("ME 控制器與它的一切"), small: true), "ME 控制器與它的一切")
+    }
+
+    /// The letters get smaller before a word is torn apart, but not for one line instead of two.
+    func testAWordStaysWholeInSmallerLetters() {
+        func fitted(_ line: WidgetLine, _ squares: Double, small: Bool = true, least: Double = 0.5) -> String {
+            let (text, count) = line.fitted(small: small, width: squares, least: least) { text in
+                text.reduce(0) { $0 + ($1 == " " ? 0.27 : $1.isASCII ? 0.6 : 1) }
+            }
+            XCTAssertLessThanOrEqual(text.split(separator: "\n").count, count, text)
+            return "\(count): \(text)"
+        }
+        // 6.94 squares, and 11.
+        let killed = line(
+            death("Sam by Alex", key: "death.attack.player", args: ["Sam", "Alex"]))
+        let stone = line(death("Sam", key: "death.attack.fallingStalactite", args: ["Sam"]))
+        XCTAssertEqual(fitted(killed, 7), "1: 被 Alex 殺死了")
+        XCTAssertEqual(fitted(killed, 6.5), "1: 被 Alex 殺死了")
+        XCTAssertEqual(fitted(killed, 6.4), "2: 被 Alex\n殺死了")
+        XCTAssertEqual(fitted(stone, 6), "2: 被掉下來的\n鐘乳石刺死了")
+        XCTAssertEqual(fitted(stone, 5.2), "2: 被掉下來的\n鐘乳石刺死了")
+        XCTAssertEqual(fitted(stone, 4.7), "2: 被掉下來的\n鐘乳石刺死了")
+        // Now they would be too small, and the system does what it can.
+        XCTAssertEqual(fitted(stone, 4.5), "2: 被掉下來的鐘乳石刺死了")
+        XCTAssertEqual(fitted(stone, 5.2, least: 0.9), "2: 被掉下來的鐘乳石刺死了")
+        // With spaces the system can do that.
+        let blown = line(
+            death("Sam was blown up by Creeper", key: "death.attack.explosion.player", args: ["Sam", "Creeper"]),
+            "en")
+        XCTAssertEqual(fitted(blown, 12, small: false), "2: Sam was blown up by Creeper")
+        XCTAssertEqual(fitted(blown, 15, small: false), "1: Sam was blown up by Creeper")
+    }
+
+    func testTheWordsOfADoorInTwoLines() {
+        XCTAssertEqual(Catalog.words("zh-Hant").lines(of: .blocked), "不能使用\n這個伺服器")
+        XCTAssertEqual(Catalog.words("zh-Hant").lines(of: .pairAgain), "需要重新配對")
+        XCTAssertEqual(Catalog.words("en").lines(of: .blocked), "You cannot use this server")
+    }
+
+    func testNothingIsLostWhereALineEnds() {
+        for (key, _) in GameText.deaths {
+            let line = line(death("Sam by Creeper", key: key, args: ["Sam", "Creeper", "Sword"]))
+            for small in [false, true] {
+                let text = small ? line.short : line.long
+                for squares in stride(from: 2.0, to: 20, by: 0.5) {
+                    let lines = line.lines(small: small, fits: fits(squares))
+                    XCTAssertLessThanOrEqual(lines.filter { $0 == "\n" }.count, 1)
+                    XCTAssertEqual(
+                        lines.filter { !$0.isWhitespace }, text.filter { !$0.isWhitespace }, key)
+                    let parts = lines.split(separator: "\n").map(String.init)
+                    if parts.count == 2 {
+                        XCTAssertFalse(fits(squares)(text), "\(key) at \(squares)")
+                        XCTAssertTrue(parts.allSatisfy(fits(squares)), "\(key) at \(squares)")
+                        XCTAssertFalse(parts.contains { $0.hasPrefix(" ") || $0.hasSuffix(" ") })
+                        XCTAssertFalse("的了時裡後於".contains(parts[1].first!), "\(key): \(lines)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testEnglishIsLeftToTheSystem() {
+        let line = line(
+            death("Sam was blown up by Creeper", key: "death.attack.explosion.player", args: ["Sam", "Creeper"]),
+            "en")
+        XCTAssertEqual(lines(line), "Sam was blown up by Creeper")
+    }
+
+    // MARK: What is said
+
+    private func spoken(
+        _ scene: WidgetPicture.Scene, _ language: String = "zh-Hant", wide: Bool = true, hidden: Bool = false
+    ) -> String {
+        Catalog.words(language).spoken(
+            WidgetPicture(scene: scene, server: nil, language: language), wide: wide, hidden: hidden)
+    }
+
+    private var room: WidgetPicture.Room {
+        guard case .room(let room) = WidgetPicture.sample(Catalog.words("zh-Hant")).scene else {
+            fatalError("the sample is a room")
+        }
+        return room
+    }
+
+    func testARoomIsReadOut() {
+        XCTAssertEqual(
+            spoken(.room(room)),
+            "All the Mons, 在線 3, Alex, Sam, Kai, Alex 完成第一台機器, 21:20, Sam 被苦力怕炸死了, 21:12")
+        // The small one has the latest only, and room for less of it than there is to say.
+        XCTAssertEqual(
+            spoken(.room(room), wide: false),
+            "All the Mons, 在線 3, Alex, Sam, Kai, Alex 完成第一台機器, 21:20")
+        var full = room
+        (full.seats, full.more, full.online) = (Array(room.seats.prefix(2)), 3, 5)
+        full.events = []
+        full.updated = "12/28"
+        XCTAssertEqual(
+            spoken(.room(full)), "All the Mons, 在線 5, 上次更新 12/28, Alex, Sam, 還沒有動態")
+        XCTAssertEqual(
+            spoken(.room(full), "en"), "All the Mons, Online 5, Last updated 12/28, Alex, Sam, No activity yet")
+        full.seats = []
+        (full.more, full.online, full.events, full.updated) = (0, 0, nil, nil)
+        XCTAssertEqual(spoken(.room(full)), "All the Mons, 沒有人在線")
+    }
+
+    func testARoomWithoutItsServerIsReadOut() {
+        var dark = room
+        (dark.offline, dark.online, dark.updated) = (true, nil, "21:20")
+        XCTAssertEqual(
+            spoken(.room(dark), wide: false), "All the Mons, 離線, 上次更新 21:20, Alex, Sam, Kai")
+        XCTAssertEqual(
+            spoken(.room(dark)),
+            "All the Mons, 離線, 上次更新 21:20, Alex, Sam, Kai, Alex 完成第一台機器, 21:20, Sam 被苦力怕炸死了, 21:12")
+        XCTAssertEqual(spoken(.room(.init())), "")
+    }
+
+    /// VoiceOver must not tell what the lock screen leaves out.
+    func testWhatIsHiddenIsNotReadOut() {
+        XCTAssertEqual(spoken(.room(room), hidden: true), "在線 3")
+        var dark = room
+        (dark.offline, dark.online, dark.updated) = (true, nil, "21:20")
+        XCTAssertEqual(spoken(.room(dark), hidden: true), "離線, 上次更新 21:20")
+        XCTAssertEqual(spoken(.door(.pairAgain), hidden: true), "需要重新配對")
+    }
+
+    func testADoorIsReadOut() {
+        for (door, chinese, english) in [
+            (WidgetDoor.join, "加入伺服器", "Join a server"),
+            (.pairAgain, "需要重新配對", "Pair again to continue"),
+            (.blocked, "不能使用這個伺服器", "You cannot use this server"),
+        ] {
+            XCTAssertEqual(spoken(.door(door)), chinese)
+            XCTAssertEqual(spoken(.door(door), "en"), english)
+        }
+    }
+
     #if canImport(Darwin)
     /// What the app is built with, whatever language the phone is in.
     func testTheWordsComeInTheLanguageAskedFor() {
@@ -449,8 +641,9 @@ final class WidgetScheduleTests: XCTestCase {
             XCTAssertEqual(room.more, more)
             _ = snapshot.take(.down, at: evening)
             room = try self.room(snapshot)
-            XCTAssertEqual(room.seats.count, seats)
-            XCTAssertEqual(room.more, more)
+            // Without a number, as nobody can tell how many there are.
+            XCTAssertEqual(room.seats, Array(five.prefix(min(count, 3))))
+            XCTAssertEqual(room.more, 0)
         }
     }
 

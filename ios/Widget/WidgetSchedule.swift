@@ -127,8 +127,11 @@ extension WidgetSnapshot {
         room.name = WidgetWords.clipped(name)
         room.me = me
         room.offline = offline
-        room.seats = seats
-        room.more = online - seats.count
+        // Three have a seat each. With more, the third seat is for how many do not fit. Without the
+        // server nobody can say how many there are.
+        let crowd = online > 3 && !offline
+        room.seats = crowd ? Array(seats.prefix(2)) : seats
+        room.more = crowd ? online - 2 : 0
         room.events = events?.map { words.line($0, players: names, at: now, timeZone: timeZone) }
         if let fetched {
             if !offline { room.online = online }

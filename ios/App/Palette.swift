@@ -172,11 +172,12 @@ struct Palette: Hashable, Sendable {
         return Paint(dark ? night : light)
     }
 
-    /// The factors of the spec page for people and the icon on the television.
-    private func lit(_ paint: Paint) -> Paint {
-        guard lightsOut else { return paint }
-        return paint.scaled(dark ? (0.50, 0.56, 0.80) : (0.40, 0.44, 0.62))
+    /// What is left of the light on people and the icon on the television, from the spec page.
+    var light: (Double, Double, Double) {
+        !lightsOut ? (1, 1, 1) : dark ? (0.50, 0.56, 0.80) : (0.40, 0.44, 0.62)
     }
+
+    private func lit(_ paint: Paint) -> Paint { lightsOut ? paint.scaled(light) : paint }
 
     func eventColors(_ type: EventType) -> (fill: Paint, ink: Paint) {
         let colors: (fill: Paint, ink: Paint) =
@@ -195,8 +196,12 @@ struct Palette: Hashable, Sendable {
 
     /// The circle and the bubble of one person.
     func avatar(for player: Player, me: Player) -> (fill: Paint, bubble: Paint) {
+        avatar(for: player, isMe: player.uuid == me.uuid)
+    }
+
+    func avatar(for player: Player, isMe: Bool) -> (fill: Paint, bubble: Paint) {
         let choice: (UInt32, UInt32, UInt32)
-        if player.uuid == me.uuid {
+        if isMe {
             choice = (0x3F4FD0, 0xE4E7FB, 0x343A5E)
         } else {
             // Not `hashValue`: it differs on every launch.

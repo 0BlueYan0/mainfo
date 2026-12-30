@@ -42,7 +42,7 @@ enum GameText {
         return result + String(rest)
     }
 
-    private static func isChinese(_ character: Character?) -> Bool {
+    static func isChinese(_ character: Character?) -> Bool {
         character?.unicodeScalars.first?.properties.isIdeographic ?? false
     }
 

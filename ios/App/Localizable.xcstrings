@@ -1953,6 +1953,40 @@
         }
       }
     },
+    "Last updated %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last updated %1$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次更新 %1$@"
+          }
+        }
+      }
+    },
+    "Same as the app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same as the app"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟著 App"
+          }
+        }
+      }
+    },
     "This server has no map" : {
       "extractionState" : "manual",
       "localizations" : {

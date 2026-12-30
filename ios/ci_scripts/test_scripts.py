@@ -38,7 +38,8 @@ class ScriptTests(unittest.TestCase):
         self.signed = self.root / "signed for the store"
         self.signed.mkdir()
         self.ipa = Ipa()
-        self.ipa.app_info["CFBundleVersion"] = self.ipa.notice_info["CFBundleVersion"] = "42"
+        for info in (self.ipa.app_info, self.ipa.notice_info, self.ipa.widget_info):
+            info["CFBundleVersion"] = "42"
         self.env = {
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
             "SIGNED": str(self.signed),
@@ -80,10 +81,6 @@ class ScriptTests(unittest.TestCase):
         self.assertFails(self.check(), "get-task-allow of the notification extension")
 
     def test_every_extension_is_checked_with_its_own_entitlements(self):
-        self.ipa.add_widget()
-        self.ipa.widget_info["CFBundleVersion"] = "42"
-        result = self.check()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.ipa.widget_entitlements["get-task-allow"] = True
         self.assertFails(self.check(), "get-task-allow of the widget")
 
