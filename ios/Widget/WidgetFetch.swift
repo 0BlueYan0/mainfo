@@ -194,6 +194,10 @@ actor WidgetSource {
         }
     }
 
+    private func knows(_ server: SharedServers.Server) -> Bool {
+        (try? read()).map { Self.has(server, in: $0) } ?? false
+    }
+
     private static func unknown(_ server: SharedServers.Server) -> WidgetSnapshot {
         WidgetSnapshot(pairing: hash(server.token) ?? "", me: server.player, name: server.name)
     }
@@ -237,7 +241,7 @@ actor WidgetSource {
         }
 
         // Only now, as all of this took its time.
-        guard let list = try? read(), Self.has(server, in: list) else { return nil }
+        guard knows(server) else { return nil }
         var memory = remembered()
         memory.servers[server.id] = known
         remember(memory)
@@ -271,6 +275,8 @@ actor WidgetSource {
     /// there is made up for when the widgets ask the next time.
     func register(_ push: Data, for choices: Set<WidgetChoice>) async {
         guard let list = try? read() else { return }
+        // Also if none of the servers is told now, that of the app is not to be used any more.
+        _ = current(SharedServers.hex(push), or: list.widgetToken)
         // Two of them can show the same one.
         let shown = Set(choices.compactMap { server(for: $0, in: list)?.id })
         await withTaskGroup(of: Void.self) { group in
@@ -297,7 +303,9 @@ actor WidgetSource {
         let sent = await Self.within(limits.faces) { () -> (token: String, refused: Bool)? in
             var known = push
             if known == nil { known = await pushToken() }
-            guard let push = await self.current(known.map(SharedServers.hex), or: list.widgetToken)
+            // The app may have left the server meanwhile.
+            guard await self.knows(server),
+                let push = await self.current(known.map(SharedServers.hex), or: list.widgetToken)
             else { return nil }
             let hash = Self.hash(push) ?? ""
             if last?.token == hash { return nil }

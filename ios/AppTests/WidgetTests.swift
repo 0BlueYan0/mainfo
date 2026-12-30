@@ -897,18 +897,23 @@ private final class PushAddress: @unchecked Sendable {
     private var value: Data?
     private var stuck = false
     private var count = 0
+    private var change: (@Sendable () -> Void)?
     var token: Data? {
         get { lock.withLock { value } }
         set { lock.withLock { value = newValue } }
     }
     var reads: Int { lock.withLock { count } }
     func hang() { lock.withLock { stuck = true } }
+    /// Happens once, before the next answer.
+    func meanwhile(_ change: @escaping @Sendable () -> Void) { lock.withLock { self.change = change } }
 
     func read() async -> Data? {
-        let (token, stuck) = lock.withLock {
+        let (token, stuck, change) = lock.withLock {
             count += 1
-            return (value, self.stuck)
+            defer { self.change = nil }
+            return (value, self.stuck, self.change)
         }
+        change?()
         if stuck { await forever() }
         return token
     }
@@ -1698,6 +1703,20 @@ final class WidgetSourceTests: XCTestCase {
         }
     }
 
+    func testAServerThatIsLeftWhileTheTokenIsReadIsNotTold() async throws {
+        push()
+        let (shared, servers) = (shared, servers)
+        address.meanwhile { shared.kept?.servers.removeFirst() }
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, ["b.example"])
+        // Nor while it cannot be known.
+        push(0x0b)
+        address.meanwhile { servers.locked = true }
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(address.reads, 3)
+        XCTAssertEqual(registered, ["b.example"])
+    }
+
     /// Until the app is opened again it has the one of before.
     func testATokenTheSystemHasReplacedIsNotUsedAgain() async throws {
         func token(_ byte: String) -> String { String(repeating: byte, count: 32) }
@@ -1733,6 +1752,28 @@ final class WidgetSourceTests: XCTestCase {
         _ = await source().timeline(for: .app)
         XCTAssertEqual(try told().suffix(2), [token("0d"), token("0d")])
         XCTAssertEqual(try told().count, 5)
+    }
+
+    func testAReplacedTokenIsNotUsedAlthoughNobodyWasToldOfTheNewOne() async throws {
+        // The server is left alone for now.
+        push(nil, status: 400, #"{"error":"bad_request"}"#)
+        shared.kept?.widgetToken = String(repeating: "0c", count: 32)
+        _ = await source().timeline(for: .app)
+        await source().register(Data(repeating: 0x0d, count: 32), for: [.app])
+        XCTAssertEqual(registered.count, 1)
+        push(nil)
+        clock.now = evening + 21_600
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.count, 1)
+
+        // The system does not say which widgets there are.
+        shared.kept?.widgetToken = String(repeating: "0d", count: 32)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.count, 2)
+        await source().register(Data(repeating: 0x0e, count: 32), for: [])
+        clock.now = evening + 43_200
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.count, 2)
     }
 
     /// It lets anyone with the key of the owner of a server wake the phone.
