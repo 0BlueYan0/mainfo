@@ -17,9 +17,10 @@ final class NoticeService: UNNotificationServiceExtension {
             let notice = SealedNotice.open(
                 request.content.userInfo, find: KeychainNoticeKeys().find)
         else { return show(request.content) }
-        // Before it is shown, as the system may stop this right after. No widget has what was said.
-        if ![.msg, .mention, .test].contains(notice.kind) { WidgetCenter.shared.reloadAllTimelines() }
         delivery.begin(NoticeMaker.text(notice, over: request.content), show: show)
+        // Before it is shown, as the system may stop this right after, but with the text at hand if
+        // this takes too long. No widget has what was said.
+        if ![.msg, .mention, .test].contains(notice.kind) { WidgetCenter.shared.reloadAllTimelines() }
         nonisolated(unsafe) let text = NoticeMaker.text(notice, over: request.content)
         Task { [delivery] in
             let head = await Self.head(of: notice)
