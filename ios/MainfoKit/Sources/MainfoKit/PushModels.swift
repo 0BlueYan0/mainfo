@@ -43,7 +43,7 @@ public struct PushSettings: Codable, Hashable, Sendable {
 }
 
 /// The app a server can reach through Apple, and which of the two services of Apple it uses.
-public struct AppleTopic: Decodable, Equatable, Sendable {
+public struct AppleTopic: Codable, Equatable, Sendable {
     /// The bundle id.
     public let topic: String
     /// `production` or `sandbox`.

@@ -32,6 +32,8 @@ class Extension(NamedTuple):
     owner: str
     identifier: str
     groups: list
+    # Whether Apple has to reach it by itself, and not only the app it is in.
+    pushed: bool
     # What it needs of its own, as an extension cannot use what is in the app.
     tables: list
 
@@ -39,8 +41,9 @@ class Extension(NamedTuple):
 # By the name in PlugIns, after which the file with its entitlements is called too.
 EXTENSIONS = {
     "MainfoNotice.appex": Extension(
-        "notification extension", NOTICE_ID, [NOTICE_ID, SHARED_GROUP], []),
-    "MainfoWidget.appex": Extension("widget", WIDGET_ID, [WIDGET_ID, SERVERS_GROUP], TABLES),
+        "notification extension", NOTICE_ID, [NOTICE_ID, SHARED_GROUP], False, []),
+    "MainfoWidget.appex": Extension(
+        "widget", WIDGET_ID, [WIDGET_ID, SERVERS_GROUP], True, TABLES),
 }
 # The same names "Package the IPA" of the ios workflow looks for.
 TEST_DATA = re.compile(r"/samples/|stream\.txt|event-[a-z-]+\.json")
@@ -141,6 +144,10 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
             signed = read_plist(file.read())
         if signed.get("get-task-allow"):
             problems.append(f"get-task-allow of the {known.owner} is true")
+        if known.pushed and signed.get("aps-environment") != "production":
+            problems.append(
+                f"aps-environment of the {known.owner} is {signed.get('aps-environment')!r}, "
+                "not 'production'")
         if groups(signed) != known.groups:
             problems.append(f"the Keychain groups of the {known.owner} are {groups(signed)}")
 

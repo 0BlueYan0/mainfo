@@ -1,5 +1,6 @@
 import MainfoKit
 import UserNotifications
+import WidgetKit
 
 /// The system runs this for every notification from Apple before it shows it.
 final class NoticeService: UNNotificationServiceExtension {
@@ -16,6 +17,8 @@ final class NoticeService: UNNotificationServiceExtension {
             let notice = SealedNotice.open(
                 request.content.userInfo, find: KeychainNoticeKeys().find)
         else { return show(request.content) }
+        // Before it is shown, as the system may stop this right after. No widget has what was said.
+        if ![.msg, .mention, .test].contains(notice.kind) { WidgetCenter.shared.reloadAllTimelines() }
         delivery.begin(NoticeMaker.text(notice, over: request.content), show: show)
         nonisolated(unsafe) let text = NoticeMaker.text(notice, over: request.content)
         Task { [delivery] in

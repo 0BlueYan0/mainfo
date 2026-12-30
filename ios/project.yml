@@ -138,6 +138,9 @@ targets:
     entitlements:
       path: Config/MainfoWidget.entitlements
       properties:
+        # Without it the system does not say where Apple reaches the widgets. Xcode writes
+        # `production` here too.
+        aps-environment: development
         # Not the group of the app, nor the one with the keys of the notifications.
         keychain-access-groups:
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.widget

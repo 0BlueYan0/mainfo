@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             Task { await self?.delivered.forget(server) }
         }
         store.reloadWidgets = { WidgetCenter.shared.reloadAllTimelines() }
+        if registration != nil, #available(iOS 26.0, *) {
+            store.readWidgetToken = { await WidgetCenter.shared.currentPushInfo?.token }
+        }
         return store
     }()
 

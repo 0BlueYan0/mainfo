@@ -94,6 +94,7 @@
 		A42EBCD4B280A21843D2E487 /* MainfoWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBC4A090E07F2DD9115FC6E /* MainfoWidget.swift */; };
 		A5164E8C034456ABE23A009D /* game-text.zh-Hant.json in Resources */ = {isa = PBXBuildFile; fileRef = 75472CC4086ECB6F4BDED1C1 /* game-text.zh-Hant.json */; };
 		A6C6480DA35E78A5197482D1 /* Drawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE74D348AB453BD148CF0CC1 /* Drawing.swift */; };
+		A989555E710913BBFD8BF6AD /* WidgetPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B22E775E663510B295281EC /* WidgetPush.swift */; };
 		ABAC06CE0C91DAE8BF4C1106 /* WidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92EBAE2212A6F2BB5FD5BE64 /* WidgetTests.swift */; };
 		ACB61F24E79ED534694936AE /* QuestScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBAE00BAD4416C4B32E45CB7 /* QuestScreenTests.swift */; };
 		AFE17DA55F35B06945984B0F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 80FA753C7DE7AE4AB93CB448 /* Localizable.xcstrings */; };
@@ -197,6 +198,7 @@
 		04B022546FA1BA96606E39AD /* QuestModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestModel.swift; sourceTree = "<group>"; };
 		07B05DB4A13FB0A5FF73495E /* ScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTests.swift; sourceTree = "<group>"; };
 		09DA27E4F9092A5289546C73 /* QuestMapDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestMapDrawing.swift; sourceTree = "<group>"; };
+		0B22E775E663510B295281EC /* WidgetPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPush.swift; sourceTree = "<group>"; };
 		101CB338C73DEAEE42E5FA06 /* DemoMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMap.swift; sourceTree = "<group>"; };
 		150C269214524339639786E3 /* DemoQuests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoQuests.swift; sourceTree = "<group>"; };
 		158ECF19224CA4CEDEC2355E /* GameTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTextTests.swift; sourceTree = "<group>"; };
@@ -427,6 +429,7 @@
 				AA8F895EBC25E7097BDC293E /* PrivacyInfo.xcprivacy */,
 				3D06631201383BD25D9CFD03 /* ServerPicker.swift */,
 				6182B0BEC20818B2232CAB99 /* WidgetFetch.swift */,
+				0B22E775E663510B295281EC /* WidgetPush.swift */,
 				EBF5AA59426D560C10767C55 /* WidgetSchedule.swift */,
 				D585AF6E7167E077DB8EC8E3 /* WidgetSnapshot.swift */,
 				3C790DCEBE1C499A056BCD75 /* WidgetView.swift */,
@@ -811,6 +814,7 @@
 				18CCAE95C1801E5A9231B33F /* ServerPicker.swift in Sources */,
 				D07710C8292C2AFB5E317E4B /* SharedServers.swift in Sources */,
 				332C2E54429D3F62D773B88A /* WidgetFetch.swift in Sources */,
+				A989555E710913BBFD8BF6AD /* WidgetPush.swift in Sources */,
 				845EBF56F224A2F50A951D02 /* WidgetSchedule.swift in Sources */,
 				22B92AF81A0323C98C055AA7 /* WidgetSnapshot.swift in Sources */,
 				C51F3A65B9C06ED9F24C34EB /* WidgetView.swift in Sources */,

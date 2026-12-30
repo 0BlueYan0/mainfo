@@ -109,6 +109,22 @@ struct MapPushTests {
         }
     }
 
+    @Test func theWidgetsAreRegistered() async throws {
+        let transport = reply(204)
+        let topic = AppleTopic(topic: "app.example", environment: "sandbox")
+        try await client(transport).setWidgetPush(topic, token: "0a")
+        #expect(try sent(transport).line == "PUT https://a.example/x/api/v1/push/widget")
+        #expect(
+            try sent(transport).body == #"{"environment":"sandbox","token":"0a","topic":"app.example"}"#)
+        // A mod from before widgets, and a server without a key for Apple.
+        await #expect(throws: APIError.notSupported) {
+            try await client(reply(404, #"{"error":"not_found"}"#)).setWidgetPush(topic, token: "0a")
+        }
+        await #expect(throws: APIError.badRequest) {
+            try await client(reply(400, #"{"error":"bad_request"}"#)).setWidgetPush(topic, token: "0a")
+        }
+    }
+
     @Test func otherRefusalsOfATestAreTyped() async {
         await #expect(throws: APIError.badRequest) {
             try await client(reply(400, #"{"error":"bad_request"}"#)).testPush(url: nil, language: "en")

@@ -27,7 +27,7 @@ actor WidgetSource {
     struct Limits: Sendable {
         /// For the status and the events, which are asked for together.
         var answer = Duration.seconds(6)
-        /// For the faces after them.
+        /// For the faces after them, and for registering meanwhile.
         var faces = Duration.seconds(3)
     }
 
@@ -38,6 +38,19 @@ actor WidgetSource {
         var selected: UUID?
         var language: String?
         var servers: [UUID: WidgetSnapshot] = [:]
+        var registrations: [UUID: Registration] = [:]
+        /// The hash of the token the app has read, once the system has said another.
+        var replaced: String?
+    }
+
+    /// What a server was told of where Apple reaches the widgets. With hashes only, as whoever has
+    /// the token and the key of an owner can wake the phone.
+    private struct Registration: Codable, Equatable {
+        let pairing: String
+        let token: String
+        let date: Date
+        /// It has no key for Apple, or is from before there were widgets.
+        let refused: Bool
     }
 
     /// Answers may only be shared between widgets that would ask the same.
@@ -65,6 +78,8 @@ actor WidgetSource {
     private let transport: any HTTPTransport
     private let head: HeadFetch
     private let heads: HeadStore
+    /// `nil` from it means that the system does not know yet.
+    private let pushToken: @Sendable () async -> Data?
     private var running: [Pairing: Task<Outcome?, Never>] = [:]
 
     /// The system may empty `folder` at any time.
@@ -72,7 +87,8 @@ actor WidgetSource {
         shared: any SharedServersStore, folder: URL, language: String, limits: Limits = Limits(),
         timeZone: TimeZone = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() },
         words: @escaping @Sendable (String) -> WidgetWords = { WidgetWords(language: $0) },
-        transport: any HTTPTransport, head: @escaping HeadFetch
+        transport: any HTTPTransport, head: @escaping HeadFetch,
+        pushToken: @escaping @Sendable () async -> Data? = { nil }
     ) {
         self.shared = shared
         self.folder = folder
@@ -83,6 +99,7 @@ actor WidgetSource {
         self.words = words
         self.transport = transport
         self.head = head
+        self.pushToken = pushToken
         heads = HeadStore(folder: folder.appending(path: "heads"))
     }
 
@@ -155,9 +172,11 @@ actor WidgetSource {
         memory.all = list.servers.map(\.id)
         memory.selected = list.selected
         memory.language = list.language
-        memory.servers = old.servers.filter { id, snapshot in
-            list.servers.contains { $0.id == id && Self.hash($0.token) == snapshot.pairing }
+        func isCurrent(_ id: UUID, _ pairing: String) -> Bool {
+            list.servers.contains { $0.id == id && Self.hash($0.token) == pairing }
         }
+        memory.servers = old.servers.filter { isCurrent($0, $1.pairing) }
+        memory.registrations = old.registrations.filter { isCurrent($0, $1.pairing) }
         if memory != old { remember(memory) }
         return list
     }
@@ -165,6 +184,13 @@ actor WidgetSource {
     private func server(for choice: WidgetChoice, in list: SharedServers) -> SharedServers.Server? {
         choice.server(of: list.servers.map(\.id), selected: list.selected).flatMap { id in
             list.servers.first { $0.id == id }
+        }
+    }
+
+    /// Whether it is still the same pairing at the same address.
+    private static func has(_ server: SharedServers.Server, in list: SharedServers) -> Bool {
+        list.servers.contains {
+            $0.id == server.id && $0.token == server.token && $0.address == server.address
         }
     }
 
@@ -203,17 +229,15 @@ actor WidgetSource {
         let next = known.take(answer, at: now())
         let faces: [UUID: HeadImage]
         if case .fresh = answer {
+            async let registered: Void = register(server, token, client)
             faces = await bring(&known, client)
+            await registered
         } else {
             faces = await kept(known)
         }
 
         // Only now, as all of this took its time.
-        guard let list = try? read(),
-            list.servers.contains(where: {
-                $0.id == server.id && $0.token == token && $0.address == server.address
-            })
-        else { return nil }
+        guard let list = try? read(), Self.has(server, in: list) else { return nil }
         var memory = remembered()
         memory.servers[server.id] = known
         remember(memory)
@@ -239,6 +263,69 @@ actor WidgetSource {
         }
         for await result in results { return result }
         return .failure(CancellationError())
+    }
+
+    // MARK: Being woken
+
+    /// Tells the servers of these widgets what the system has just said. Whatever does not get
+    /// there is made up for when the widgets ask the next time.
+    func register(_ push: Data, for choices: Set<WidgetChoice>) async {
+        guard let list = try? read() else { return }
+        // Two of them can show the same one.
+        let shown = Set(choices.compactMap { server(for: $0, in: list)?.id })
+        await withTaskGroup(of: Void.self) { group in
+            for server in list.servers where shown.contains(server.id) {
+                guard let token = server.token else { continue }
+                let client = APIClient(baseURL: server.address, token: token, transport: transport)
+                group.addTask { await self.register(server, token, client, push: push) }
+            }
+        }
+    }
+
+    /// Does nothing if the server knows already. It forgets after a day without being told.
+    private func register(
+        _ server: SharedServers.Server, _ token: String, _ client: APIClient, push: Data? = nil
+    ) async {
+        guard let pairing = Self.hash(token), let list = try? read(), let topic = list.topic,
+            Self.has(server, in: list)
+        else { return }
+        let last = remembered().registrations[server.id].flatMap {
+            WidgetSchedule.isOver(WidgetSchedule.registered, since: $0.date, at: now()) ? nil : $0
+        }
+        if last?.refused == true { return }
+        let pushToken = pushToken
+        let sent = await Self.within(limits.faces) { () -> (token: String, refused: Bool)? in
+            var known = push
+            if known == nil { known = await pushToken() }
+            guard let push = await self.current(known.map(SharedServers.hex), or: list.widgetToken)
+            else { return nil }
+            let hash = Self.hash(push) ?? ""
+            if last?.token == hash { return nil }
+            do {
+                try await client.setWidgetPush(topic, token: push)
+                return (hash, false)
+            } catch APIError.badRequest, APIError.notSupported {
+                return (hash, true)
+            }
+        }
+        // Any other failure is tried again the next time.
+        guard case .success(let (hash, refused)?) = sent else { return }
+        var memory = remembered()
+        memory.registrations[server.id] = Registration(
+            pairing: pairing, token: hash, date: now(), refused: refused)
+        remember(memory)
+    }
+
+    /// The token to register: what the system says, or else what the app has read. That can be from
+    /// before the system changed it, and is not used any more then.
+    private func current(_ said: String?, or read: String?) -> String? {
+        var memory = remembered()
+        guard let said else { return Self.hash(read) == memory.replaced ? nil : read }
+        if let read {
+            memory.replaced = read == said ? nil : Self.hash(read)
+            if memory != remembered() { remember(memory) }
+        }
+        return said
     }
 
     // MARK: Faces

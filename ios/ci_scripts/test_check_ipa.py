@@ -70,6 +70,7 @@ class Ipa:
                 "TEAM.app.ccysoft.mainfo.notice", "TEAM.app.ccysoft.mainfo.shared"],
         }
         self.widget_entitlements = {
+            "aps-environment": "production",
             "get-task-allow": False,
             "keychain-access-groups": [
                 "TEAM.app.ccysoft.mainfo.widget", "TEAM.app.ccysoft.mainfo.servers"],
@@ -202,15 +203,22 @@ class CheckTests(unittest.TestCase):
         ipa.notice_entitlements, ipa.widget_entitlements = (
             ipa.widget_entitlements, ipa.notice_entitlements)
         self.assertOnly(
-            "Keychain groups of the notification extension", "Keychain groups of the widget")
+            "Keychain groups of the notification extension", "aps-environment of the widget",
+            "Keychain groups of the widget")
 
     def test_the_push_environment_has_to_be_production(self):
         self.ipa.app_entitlements["aps-environment"] = "development"
-        self.assertOnly("aps-environment")
+        self.assertOnly("aps-environment of the app is 'development'")
 
     def test_a_missing_push_environment(self):
         del self.ipa.app_entitlements["aps-environment"]
-        self.assertOnly("aps-environment")
+        self.assertOnly("aps-environment of the app is None")
+
+    def test_the_widget_is_reached_by_apple_too(self):
+        self.ipa.widget_entitlements["aps-environment"] = "development"
+        self.assertOnly("aps-environment of the widget is 'development'")
+        del self.ipa.widget_entitlements["aps-environment"]
+        self.assertOnly("aps-environment of the widget is None")
 
     def test_a_debuggable_app(self):
         self.ipa.app_entitlements["get-task-allow"] = True

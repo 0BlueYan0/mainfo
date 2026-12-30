@@ -56,6 +56,8 @@ enum WidgetSchedule {
     static let usual: TimeInterval = 30 * 60
     static let retry: TimeInterval = 10 * 60
     static let refused: TimeInterval = 60 * 60
+    /// How long a server is not told again where Apple reaches the widgets.
+    static let registered: TimeInterval = 6 * 60 * 60
     /// After this long without an answer a widget says when the last one was.
     static let old: TimeInterval = 60 * 60
 

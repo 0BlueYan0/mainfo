@@ -320,6 +320,66 @@ final class SharedServersTests: XCTestCase {
         XCTAssertNil(shared.kept?.widgetToken)
     }
 
+    func testTheAppPassesOnWhereAppleReachesTheWidgets() async throws {
+        try saveTwo()
+        let store = store()
+        var token: Data?
+        store.readWidgetToken = { token }
+        open(store)
+        XCTAssertEqual(reloads, 1)
+        // Not known yet, which is no reason to forget the one of before.
+        shared.kept?.widgetToken = "0a1b"
+        store.setActive(false)
+        store.setActive(true)
+        await Task.yield()
+        XCTAssertEqual(shared.kept?.widgetToken, "0a1b")
+        XCTAssertEqual(reloads, 3)
+
+        token = Data([0x0C, 0xFF])
+        store.setActive(false)
+        store.setActive(true)
+        await waitFor("the token") { shared.kept?.widgetToken == "0cff" }
+        XCTAssertEqual(reloads, 6)
+        XCTAssertEqual(shared.kept?.servers.count, 2)
+
+        // The same one is nothing new.
+        let writes = shared.writes
+        store.setActive(false)
+        store.setActive(true)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(shared.writes, writes)
+        XCTAssertEqual(reloads, 8)
+    }
+
+    /// The first server can be paired long after the token was read.
+    func testTheAddressOfTheWidgetsWaitsForTheFirstServer() async throws {
+        let store = store()
+        var reads = 0
+        store.readWidgetToken = {
+            reads += 1
+            return Data([0x0C])
+        }
+        open(store)
+        await waitFor("the token") { reads == 1 }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertNil(shared.kept?.widgetToken)
+        try await pair(store, token: "one")
+        XCTAssertEqual(shared.kept?.widgetToken, "0c")
+        await store.remove(id)
+        XCTAssertNil(shared.kept?.widgetToken)
+    }
+
+    func testTheWidgetsAreToldWhatAppleKnowsTheAppBy() async throws {
+        let topic = AppleTopic(topic: "app.ccysoft.mainfo", environment: "production")
+        let store = ServerStore(
+            directory: folder, tokens: tokens, shared: shared, language: "en",
+            registration: PushRegistration(topic: topic) {}, makeTransport: server.transport)
+        try await pair(store, token: "one")
+        XCTAssertEqual(shared.kept?.topic, topic)
+        await store.remove(id)
+        XCTAssertEqual(shared.kept, SharedServers(language: "en"))
+    }
+
     // MARK: Written down
 
     private var old: SharedServers {
@@ -327,7 +387,8 @@ final class SharedServersTests: XCTestCase {
             servers: [
                 SharedServers.Server(
                     id: other, name: "Old", address: Fixtures.base, player: Fixtures.sam, token: "secret-old")
-            ], selected: other, language: "zh-Hant", widgetToken: "secret-address")
+            ], selected: other, language: "zh-Hant", widgetToken: "secret-address",
+            topic: AppleTopic(topic: "app.ccysoft.mainfo", environment: "production"))
     }
 
     func testItSurvivesBeingWritten() throws {

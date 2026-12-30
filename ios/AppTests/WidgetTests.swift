@@ -891,6 +891,29 @@ private final class HeadSite: @unchecked Sendable {
     }
 }
 
+/// What the system says of where Apple reaches the widgets.
+private final class PushAddress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Data?
+    private var stuck = false
+    private var count = 0
+    var token: Data? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+    var reads: Int { lock.withLock { count } }
+    func hang() { lock.withLock { stuck = true } }
+
+    func read() async -> Data? {
+        let (token, stuck) = lock.withLock {
+            count += 1
+            return (value, self.stuck)
+        }
+        if stuck { await forever() }
+        return token
+    }
+}
+
 /// Does not even stop when it is cancelled.
 private func forever() async {
     await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
@@ -916,6 +939,7 @@ final class WidgetSourceTests: XCTestCase {
     private lazy var servers = LockedServers(shared)
     private let clock = Clock()
     private let site = HeadSite()
+    private let address = PushAddress()
     private var folder: URL!
     private let id = UUID(uuidString: Fixtures.serverID)!
     private let other = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
@@ -951,11 +975,12 @@ final class WidgetSourceTests: XCTestCase {
     private func source(
         _ limits: WidgetSource.Limits = .init(), transport: (any HTTPTransport)? = nil
     ) -> WidgetSource {
-        let (clock, site) = (clock, site)
+        let (clock, site, address) = (clock, site, address)
         return WidgetSource(
             shared: servers, folder: folder, language: "en", limits: limits, timeZone: taipei,
             now: { clock.now }, words: { Catalog.words($0) },
-            transport: transport ?? server.transport { _ in }, head: { try await site.fetch($0) })
+            transport: transport ?? server.transport { _ in }, head: { try await site.fetch($0) },
+            pushToken: { await address.read() })
     }
 
     private func room(
@@ -1471,6 +1496,260 @@ final class WidgetSourceTests: XCTestCase {
         let timeline = await source().timeline(for: .app)
         XCTAssertEqual(timeline.faces.count, 1)
         XCTAssertEqual(try room(timeline).online, 1)
+    }
+
+    // MARK: Where Apple reaches the widgets
+
+    /// `PUT push/widget`, by host.
+    private var registered: [String] {
+        server.requests("PUT", "push/widget").compactMap { $0.url?.host }
+    }
+
+    /// The app was built for Apple, and the system has given the widgets `token`.
+    private func push(_ token: UInt8? = 0x0a, status: Int = 204, _ body: String = "") {
+        shared.kept?.topic = AppleTopic(topic: "app.ccysoft.mainfo", environment: "production")
+        address.token = token.map { Data(repeating: $0, count: 32) }
+        server.reply("PUT", "widget", status, body)
+    }
+
+    func testTheWidgetsAreRegisteredWithTheServerTheyAsk() async throws {
+        push()
+        let timeline = await source().timeline(for: .app)
+        XCTAssertEqual(try room(timeline).online, 2)
+        XCTAssertEqual(registered, ["a.example"])
+        let request = try XCTUnwrap(server.requests("PUT", "push/widget").first)
+        XCTAssertEqual(request.url?.absoluteString, "https://a.example/api/v1/push/widget")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-one")
+        XCTAssertEqual(
+            try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.httpBody)),
+            [
+                "topic": "app.ccysoft.mainfo", "environment": "production",
+                "token": String(repeating: "0a", count: 32),
+            ])
+    }
+
+    func testTheyAreRegisteredAgainAfterSixHours() async throws {
+        push()
+        let times: [(TimeInterval, Int)] = [(0, 1), (21_599, 1), (21_600, 2), (21_660, 2)]
+        for (time, count) in times {
+            clock.now = evening + time
+            _ = await source().timeline(for: .app)
+            XCTAssertEqual(registered.count, count, "\(time)")
+        }
+    }
+
+    func testAnotherTokenAnotherPairingAndAnotherServerAreRegisteredAtOnce() async throws {
+        push()
+        _ = await source().timeline(for: .app)
+        push(0x0b)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, ["a.example", "a.example"])
+        shared.kept?.servers[0].token = "secret-new"
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, ["a.example", "a.example", "a.example"])
+        XCTAssertEqual(
+            server.requests("PUT", "push/widget").last?.value(forHTTPHeaderField: "Authorization"),
+            "Bearer secret-new")
+        shared.kept?.selected = other
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.last, "b.example")
+        // The first one still knows.
+        _ = await source().timeline(for: .server(id))
+        XCTAssertEqual(registered.count, 4)
+    }
+
+    /// Without a key for Apple, or from before there were widgets.
+    func testAServerThatCannotIsLeftAloneForSixHours() async throws {
+        for (status, body) in [(400, #"{"error":"bad_request"}"#), (404, #"{"error":"not_found"}"#)] {
+            shared.kept?.servers[0].token = "secret-\(status)"
+            push(0x0a, status: status, body)
+            let before = registered.count
+            let times: [(TimeInterval, UInt8, Int)] = [(0, 0x0a, 1), (21_599, 0x0b, 1), (21_600, 0x0b, 2)]
+            for (time, token, count) in times {
+                clock.now = evening + time
+                address.token = Data(repeating: token, count: 32)
+                let timeline = await source().timeline(for: .app)
+                XCTAssertEqual(try room(timeline).online, 2)
+                XCTAssertEqual(registered.count - before, count, "\(status) \(time)")
+            }
+            // It may be another one by now.
+            shared.kept?.servers[0].token = "secret-again-\(status)"
+            _ = await source().timeline(for: .app)
+            XCTAssertEqual(registered.count - before, 3, "\(status)")
+        }
+    }
+
+    func testAnyOtherFailureIsTriedAgainTheNextTime() async throws {
+        for status in [500, 502, 429, 401, 200] {
+            push(0x0a, status: status)
+            let before = registered.count
+            for count in 1...2 {
+                let timeline = await source().timeline(for: .app)
+                XCTAssertEqual(try room(timeline).online, 2)
+                XCTAssertEqual(try room(timeline).offline, false)
+                XCTAssertEqual(minutes(timeline), 30)
+                XCTAssertEqual(registered.count - before, count, "\(status)")
+            }
+        }
+    }
+
+    func testTheTokenTheAppReadIsUsedWhereTheWidgetHasNone() async throws {
+        push(nil)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, [])
+        shared.kept?.widgetToken = String(repeating: "0c", count: 32)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, ["a.example"])
+        // The same one.
+        push(0x0c)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered, ["a.example"])
+    }
+
+    func testABuildThatAppleDoesNotReachRegistersNothing() async throws {
+        push()
+        shared.kept?.topic = nil
+        shared.kept?.widgetToken = String(repeating: "0c", count: 32)
+        _ = await source().timeline(for: .app)
+        await source().register(Data(repeating: 0x0a, count: 32), for: [.app])
+        XCTAssertEqual(registered, [])
+    }
+
+    func testAServerThatDoesNotAnswerIsNotAskedForThisToo() async throws {
+        push()
+        for status in [502, 401, 403] {
+            server.reply("GET", "status", status)
+            _ = await source().timeline(for: .app)
+        }
+        XCTAssertEqual(registered, [])
+    }
+
+    func testRegisteringDoesNotHoldUpThePicture() async throws {
+        push()
+        let limits = WidgetSource.Limits(answer: .seconds(5), faces: .milliseconds(50))
+        let started = ContinuousClock.now
+        let silent = SilentTransport(silent: ["widget"], inner: server.transport { _ in })
+        var timeline = await source(limits, transport: silent).timeline(for: .app)
+        XCTAssertEqual(try room(timeline).online, 2)
+        // Nor does a system that never says the token.
+        address.hang()
+        timeline = await source(limits).timeline(for: .app)
+        XCTAssertEqual(try room(timeline).online, 2)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertEqual(address.reads, 2)
+        XCTAssertEqual(registered, [])
+    }
+
+    func testTwoWidgetsOfOneServerRegisterOnce() async throws {
+        push()
+        let (source, id) = (source(), id)
+        async let first = source.timeline(for: .app)
+        async let second = source.timeline(for: .server(id))
+        _ = await (first, second)
+        XCTAssertEqual(registered, ["a.example"])
+    }
+
+    func testANewTokenIsRegisteredForWhatTheWidgetsShow() async throws {
+        push(nil)
+        let token = Data(repeating: 0x0d, count: 32)
+        await source().register(token, for: [])
+        XCTAssertEqual(registered, [])
+        servers.locked = true
+        await source().register(token, for: [.app])
+        XCTAssertEqual(registered, [])
+        servers.locked = false
+        await source().register(token, for: [.app, .server(id), .server(other)])
+        XCTAssertEqual(Set(registered), ["a.example", "b.example"])
+        XCTAssertEqual(registered.count, 2)
+        // The system may say the same again, and the widgets find it done.
+        await source().register(token, for: [.app])
+        push(0x0d)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.count, 2)
+    }
+
+    /// The answer to the status was still on its way.
+    func testAServerThatIsLeftWhileItAnswersIsNotTold() async throws {
+        let one = shared.kept
+        let changes: [(String, (inout SharedServers) -> Void)] = [
+            ("removed", { ($0.servers, $0.selected) = (Array($0.servers.dropFirst()), nil) }),
+            ("paired again", { $0.servers[0].token = "secret-new" }),
+            ("at another address", { $0.servers[0].address = URL(string: "https://c.example")! }),
+        ]
+        for (what, change) in changes {
+            shared.kept = one
+            push()
+            let before = server.requests("PUT", "push/widget").count
+            server.hold("GET")
+            let asked = server.requests.count
+            let source = source()
+            async let timeline = source.timeline(for: .app)
+            await waitFor("the question") { server.requests.count >= asked + 2 }
+            change(&shared.kept!)
+            server.release()
+            _ = await timeline
+            let told = server.requests("PUT", "push/widget").dropFirst(before).map {
+                "\($0.url?.host ?? "") \($0.value(forHTTPHeaderField: "Authorization") ?? "")"
+            }
+            XCTAssertEqual(told.count, 1, what)
+            XCTAssertFalse(told.contains("a.example Bearer secret-one"), what)
+            shared.kept?.servers = []
+            _ = await self.source().timeline(for: .app)
+        }
+    }
+
+    /// Until the app is opened again it has the one of before.
+    func testATokenTheSystemHasReplacedIsNotUsedAgain() async throws {
+        func token(_ byte: String) -> String { String(repeating: byte, count: 32) }
+        func told() throws -> [String] {
+            try server.requests("PUT", "push/widget").map {
+                try JSONDecoder().decode([String: String].self, from: XCTUnwrap($0.httpBody))["token"] ?? ""
+            }
+        }
+        push(nil)
+        shared.kept?.widgetToken = token("0c")
+        await source().register(Data(repeating: 0x0d, count: 32), for: [.app])
+        XCTAssertEqual(try told(), [token("0d")])
+        clock.now = evening + 21_600
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(try told(), [token("0d")])
+        // Now the app has read it.
+        shared.kept?.widgetToken = token("0d")
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(try told(), [token("0d"), token("0d")])
+
+        // The same if the widget could read the new one once.
+        push(0x0e)
+        _ = await source().timeline(for: .app)
+        push(nil)
+        clock.now = evening + 43_200
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(try told(), [token("0d"), token("0d"), token("0e")])
+        XCTAssertFalse(written.contains(token("0d")))
+
+        // The system may go back to it.
+        await source().register(Data(repeating: 0x0d, count: 32), for: [.app])
+        clock.now = evening + 64_800
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(try told().suffix(2), [token("0d"), token("0d")])
+        XCTAssertEqual(try told().count, 5)
+    }
+
+    /// It lets anyone with the key of the owner of a server wake the phone.
+    func testTheTokenIsNotWritten() async throws {
+        push()
+        shared.kept?.widgetToken = String(repeating: "0c", count: 32)
+        _ = await source().timeline(for: .app)
+        XCTAssertEqual(registered.count, 1)
+        for word in [String(repeating: "0a", count: 32), String(repeating: "0c", count: 32), "secret"] {
+            XCTAssertFalse(written.contains(word), word)
+        }
+        // What is of a removed server goes with it.
+        XCTAssertTrue(written.contains(id.uuidString))
+        shared.kept?.servers.removeFirst()
+        shared.kept?.selected = other
+        _ = await source().timeline(for: .app)
+        XCTAssertFalse(written.contains(id.uuidString))
     }
 
     /// More bytes than are allowed, from a server or whatever is in front of it.

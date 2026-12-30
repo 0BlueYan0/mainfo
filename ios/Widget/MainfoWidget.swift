@@ -15,6 +15,7 @@ struct MainfoWidget: Widget {
         // The sofa is closer to the edge than the system leaves.
         .contentMarginsDisabled()
         .notForTheCar()
+        .wokenByTheServer()
     }
 }
 
@@ -40,9 +41,13 @@ struct WidgetProvider: AppIntentTimelineProvider {
         Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh-Hant" : "en"
 
     /// One for all widgets, as two of the same server ask only once.
-    private static let source = WidgetSource(
+    static let source = WidgetSource(
         shared: KeychainSharedServers(), folder: URL.cachesDirectory.appending(path: "Widget"),
-        language: language, transport: WidgetTransport(), head: HeadDownload(timeout: 3).head)
+        language: language, transport: WidgetTransport(), head: HeadDownload(timeout: 3).head,
+        pushToken: {
+            if #available(iOS 26.0, *) { return await WidgetCenter.shared.currentPushInfo?.token }
+            return nil
+        })
 
     /// The empty room.
     func placeholder(in context: Context) -> WidgetEntry {

@@ -34,6 +34,12 @@ struct SharedServers: Codable, Equatable, Sendable, CustomStringConvertible,
     var language = "en"
     /// Where Apple reaches the widgets of this phone, in hex.
     var widgetToken: String?
+    /// What Apple knows this app by. `nil` in a build that no server can reach through Apple.
+    var topic: AppleTopic?
+
+    static func hex(_ token: Data) -> String {
+        token.map { String(format: "%02x", $0) }.joined()
+    }
 
     var description: String { "SharedServers(\(servers))" }
     var debugDescription: String { description }

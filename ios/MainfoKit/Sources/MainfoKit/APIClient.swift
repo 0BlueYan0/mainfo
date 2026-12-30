@@ -326,6 +326,16 @@ public struct APIClient: Sendable, CustomStringConvertible, CustomDebugStringCon
         _ = try await perform(send("POST", "push/test", body), expecting: 204)
     }
 
+    /// Lets the server wake the widgets of this phone. `token` is in hex.
+    public func setWidgetPush(_ topic: AppleTopic, token: String) async throws {
+        let body = ["topic": topic.topic, "environment": topic.environment, "token": token]
+        do {
+            _ = try await perform(send("PUT", "push/widget", body), expecting: 204)
+        } catch APIError.server(status: 404) {
+            throw APIError.notSupported
+        }
+    }
+
     public func deletePush() async throws {
         _ = try await perform(request("DELETE", "push"), expecting: 204)
     }

@@ -46,6 +46,8 @@ final class ServerStore {
     @ObservationIgnored var onForget: ((UUID) -> Void)?
     /// Called when a widget would show something else.
     @ObservationIgnored var reloadWidgets: (() -> Void)?
+    /// Where Apple reaches the widgets. `nil` from it means that the system does not know yet.
+    @ObservationIgnored var readWidgetToken: (() async -> Data?)?
     private var active = false
     /// The pairing form asked for by a link or a button.
     var pairing: PairPrefill? {
@@ -75,6 +77,8 @@ final class ServerStore {
     /// `nil` where there are no widgets, as in the samples.
     private let shared: (any SharedServersStore)?
     private let language: String
+    /// As last read, for a server that is paired later.
+    private var widgetToken: String?
     /// The list is there and could not be read, which is not the same as having no server.
     private var unread = false
     /// `nil` in a build that no server can reach through Apple.
@@ -144,6 +148,9 @@ final class ServerStore {
         if active { loadIfUnread() }
         let shared = active && share()
         if changed || shared { reloadWidgets?() }
+        if active, let readWidgetToken {
+            Task { if let token = await readWidgetToken() { shareWidgetToken(token) } }
+        }
         if active { model?.start() } else { model?.stop() }
         // Notifications may have been allowed or turned off in the settings of the phone.
         if active, let notice { Task { await notice.becameActive() } }
@@ -609,6 +616,12 @@ final class ServerStore {
         if share() { reloadWidgets?() }
     }
 
+    /// A widget may not be able to read it by itself.
+    private func shareWidgetToken(_ token: Data) {
+        widgetToken = SharedServers.hex(token)
+        if share() { reloadWidgets?() }
+    }
+
     /// Gives the widgets what changed. Says whether anything did.
     private func share() -> Bool {
         // The demo is not saved, so it is not shared either.
@@ -621,7 +634,10 @@ final class ServerStore {
                     token: tokens.token(for: $0.id))
             }, selected: model?.server.id, language: language)
         // Without a server nobody needs it.
-        if !servers.isEmpty { new.widgetToken = old?.widgetToken }
+        if !servers.isEmpty {
+            new.widgetToken = widgetToken ?? old?.widgetToken
+            new.topic = registration?.topic
+        }
         guard new != old else { return false }
         // An app that was signed without the group cannot, and has no widgets.
         return (try? shared.write(new)) != nil
