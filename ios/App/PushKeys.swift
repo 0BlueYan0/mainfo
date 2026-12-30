@@ -16,10 +16,6 @@ protocol NoticeKeyStore: Sendable {
 }
 
 #if canImport(Security)
-struct KeychainError: Error {
-    let status: OSStatus
-}
-
 /// In a group of the Keychain that the extension shares. Nothing else may go there.
 struct KeychainNoticeKeys: NoticeKeyStore {
     static let group = "app.ccysoft.mainfo.shared"
@@ -59,7 +55,7 @@ struct KeychainNoticeKeys: NoticeKeyStore {
         if status == errSecItemNotFound {
             var attributes = item(server)
             attributes[kSecValueData] = key.bytes
-            attributes[kSecAttrAccessGroup] = try Self.prefix() + Self.group
+            attributes[kSecAttrAccessGroup] = try KeychainGroup.prefix() + Self.group
             // Notifications come while the phone is locked too.
             attributes[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             status = SecItemAdd(attributes as CFDictionary, nil)
@@ -76,31 +72,6 @@ struct KeychainNoticeKeys: NoticeKeyStore {
             kSecClass: kSecClassGenericPassword, kSecAttrService: service,
             kSecAttrAccount: server.uuidString,
         ]
-    }
-
-    /// What signing puts before the name of a group, with its dot. It differs between the
-    /// simulator and a phone, and only an item of the app's own group tells.
-    private static func prefix() throws -> String {
-        let probe: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: "app.ccysoft.mainfo.prefix",
-            kSecAttrAccount: "prefix",
-        ]
-        var attributes = probe
-        attributes[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        attributes[kSecValueData] = Data()
-        let added = SecItemAdd(attributes as CFDictionary, nil)
-        guard added == errSecSuccess || added == errSecDuplicateItem else {
-            throw KeychainError(status: added)
-        }
-        var query = probe
-        query[kSecReturnAttributes] = true
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess,
-            let group = (result as? [String: Any])?[kSecAttrAccessGroup as String] as? String,
-            let dot = group.firstIndex(of: ".")
-        else { throw KeychainError(status: status == errSecSuccess ? errSecInternalError : status) }
-        return String(group[...dot])
     }
 }
 #endif

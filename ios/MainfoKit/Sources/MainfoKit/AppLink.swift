@@ -5,10 +5,11 @@ public enum AppLink: Equatable, Sendable {
     case pair(base: URL, code: String)
     case chat(server: UUID, player: UUID)
     case feed(server: UUID)
+    case home(server: UUID)
 
     public static func parse(_ url: URL) -> AppLink? {
         if let pair = PairLink.parse(url) { return .pair(base: pair.base, code: pair.code) }
-        // The server writes these links with a query only.
+        // The server and the widgets write these links with a query only.
         guard let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
             link.scheme?.lowercased() == "mainfo", link.user == nil, link.password == nil,
             link.port == nil, link.path.isEmpty, link.fragment == nil
@@ -22,6 +23,8 @@ public enum AppLink: Equatable, Sendable {
             return .chat(server: server, player: player)
         case "feed":
             return id("s").map { .feed(server: $0) }
+        case "home":
+            return id("s").map { .home(server: $0) }
         default:
             return nil
         }

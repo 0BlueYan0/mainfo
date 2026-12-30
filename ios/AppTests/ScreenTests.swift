@@ -52,6 +52,9 @@ final class ScreenTests: XCTestCase {
         place.notice = true
         place.show(.feed)
         XCTAssertEqual(place, Place(tab: .feed))
+        place = Place(tab: .map, chat: .player(sam), notice: true)
+        place.show(.home)
+        XCTAssertEqual(place, Place(tab: .home))
     }
 
     func testNoUnreadCountShowsWhileOutOfReach() {

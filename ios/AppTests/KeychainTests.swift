@@ -8,9 +8,12 @@ final class KeychainTests: XCTestCase {
     private let store = KeychainTokenStore(
         service: "mainfo.test", revocationService: "mainfo.test.revoke")
     private let keys = KeychainNoticeKeys(service: "mainfo.test.notice")
+    private let shared = KeychainSharedServers(service: "mainfo.test.servers")
     private let server = UUID()
 
     override func tearDown() {
+        SecItemDelete(
+            [kSecClass: kSecClassGenericPassword, kSecAttrService: "mainfo.test.servers"] as CFDictionary)
         store.remove(for: server)
         keys.remove(for: server)
         for left in store.revocations() { store.forget(left.id) }
@@ -103,6 +106,71 @@ final class KeychainTests: XCTestCase {
         XCTAssertNil(keys.key(for: server))
         XCTAssertNil(keys.find(one.id))
         XCTAssertEqual(keys.key(for: other), two)
+    }
+
+    private func servers(token: String) -> SharedServers {
+        SharedServers(
+            servers: [
+                SharedServers.Server(
+                    id: server, name: "S", address: Fixtures.base, player: Fixtures.alex, token: token)
+            ], selected: server, language: "zh-Hant")
+    }
+
+    func testTheServersForAWidgetAreWrittenAndReplaced() throws {
+        XCTAssertNil(try shared.read())
+        try shared.write(servers(token: "one"))
+        try shared.write(servers(token: "two"))
+        XCTAssertEqual(try shared.read(), servers(token: "two"))
+        try shared.write(SharedServers())
+        XCTAssertEqual(try shared.read(), SharedServers())
+    }
+
+    /// What an older or a newer version wrote is replaced when the app comes to the front.
+    func testServersForAWidgetThatMakeNoSenseCountAsNone() throws {
+        try shared.write(servers(token: "one"))
+        let item: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "mainfo.test.servers",
+        ]
+        let status = SecItemUpdate(
+            item as CFDictionary, [kSecValueData: Data("?".utf8)] as CFDictionary)
+        XCTAssertEqual(status, errSecSuccess)
+        XCTAssertNil(try shared.read())
+    }
+
+    /// The widget is only in the group of its copy, and the notification extension not in that one.
+    func testOnlyAWidgetIsGivenTheTokens() throws {
+        try store.set("token-of-the-app", for: server)
+        try keys.set(NoticeKey.make(), for: server)
+        try shared.write(servers(token: "token-of-the-app"))
+
+        let own = try XCTUnwrap(attributes("mainfo.test")["agrp"] as? String)
+        XCTAssertTrue(own.hasSuffix(".app.ccysoft.mainfo"), own)
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "mainfo.test.servers",
+            kSecReturnAttributes: true,
+        ]
+        var result: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &result), errSecSuccess)
+        let copy = try XCTUnwrap(result as? [String: Any])
+        let group = try XCTUnwrap(copy["agrp"] as? String)
+        XCTAssertTrue(group.hasSuffix(".app.ccysoft.mainfo.servers"), group)
+        // Widgets are updated while the phone is locked too, but not on another device.
+        XCTAssertEqual(
+            copy[kSecAttrAccessible as String] as? String,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+
+        // All that the notification extension can read.
+        let notices: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecMatchLimit: kSecMatchLimitAll,
+            kSecAttrAccessGroup: try KeychainGroup.prefix() + KeychainNoticeKeys.group,
+            kSecReturnData: true,
+        ]
+        XCTAssertEqual(SecItemCopyMatching(notices as CFDictionary, &result), errSecSuccess)
+        let readable = try XCTUnwrap(result as? [Data])
+        XCTAssertFalse(readable.isEmpty)
+        for data in readable {
+            XCTAssertNil(data.range(of: Data("token-of-the-app".utf8)))
+        }
     }
 
     /// The extension is only in the shared group, so it can open notifications and nothing else.

@@ -15,6 +15,7 @@ struct AppLinkTests {
         #expect(parse("mainfo://chat?s=\(server)&p=\(player)") == .chat(server: s, player: p))
         #expect(parse("MAINFO://chat?p=\(player)&s=\(server)") == .chat(server: s, player: p))
         #expect(parse("mainfo://feed?s=\(server)") == .feed(server: s))
+        #expect(parse("mainfo://home?s=\(server)") == .home(server: s))
     }
 
     @Test func pairingLinksFollowTheirOwnRules() {
@@ -38,6 +39,9 @@ struct AppLinkTests {
         "mainfo://feed",
         "mainfo://feed?s=",
         "mainfo://feed?s=\(server)#x",
+        "mainfo://home",
+        "mainfo://home?s=1",
+        "mainfo://home/x?s=\(server)",
         "mainfo://other?s=\(server)",
         "https://feed?s=\(server)",
         "mainfo:feed?s=\(server)",

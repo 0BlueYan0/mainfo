@@ -964,17 +964,27 @@ final class NoticeTests: XCTestCase {
         XCTAssertEqual(store.takeLink(for: first), .feed)
     }
 
+    func testAHomeLinkShowsItsServer() throws {
+        let store = try store(FakeServer())
+        store.follow(link("mainfo://home?s=\(second)"))
+        XCTAssertEqual(store.model?.server.id, second)
+        XCTAssertEqual(store.takeLink(for: second), .home)
+    }
+
     func testALinkOfARemovedServerIsIgnored() throws {
         let store = try store(FakeServer())
-        store.follow(link("mainfo://feed?s=\(UUID())"))
-        XCTAssertNil(store.linked)
-        XCTAssertEqual(store.model?.server.id, first)
+        for page in ["feed", "home"] {
+            store.follow(link("mainfo://\(page)?s=\(UUID())"))
+            XCTAssertNil(store.linked)
+            XCTAssertEqual(store.model?.server.id, first)
+        }
     }
 
     func testPairingIsNotInterrupted() throws {
         let store = try store(FakeServer())
         store.pairing = PairPrefill()
         store.follow(link("mainfo://chat?s=\(second)&p=\(sam.uuid)"))
+        store.follow(link("mainfo://home?s=\(second)"))
         XCTAssertNil(store.linked)
         XCTAssertEqual(store.model?.server.id, first)
     }

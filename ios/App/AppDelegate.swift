@@ -2,6 +2,7 @@ import Intents
 import MainfoKit
 import UIKit
 import UserNotifications
+import WidgetKit
 
 /// Holds what has to be there without a screen: the system starts the app for the answer to a
 /// notification, and hands the address for notifications to the delegate only.
@@ -20,13 +21,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         let store = ServerStore(
             directory: URL.applicationSupportDirectory.appending(path: "Mainfo"),
-            tokens: KeychainTokenStore(), keys: KeychainNoticeKeys(), registration: registration,
+            tokens: KeychainTokenStore(), keys: KeychainNoticeKeys(),
+            shared: KeychainSharedServers(), registration: registration,
             makeTransport: { URLSessionTransport(onConnection: $0) })
         // The messages of its notifications, which the system was told for their heads.
         store.onForget = { [weak self] server in
             INInteraction.delete(with: NoticeMaker.group(server))
             Task { await self?.delivered.forget(server) }
         }
+        store.reloadWidgets = { WidgetCenter.shared.reloadAllTimelines() }
         return store
     }()
 

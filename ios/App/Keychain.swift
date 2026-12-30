@@ -1,7 +1,8 @@
 import Foundation
 import Security
 
-/// Where device tokens live. Nothing else may hold one.
+/// Where device tokens live. Nothing else may hold one but the copy for the widgets, which
+/// `ServerStore` makes from these.
 protocol TokenStore: Sendable {
     func token(for server: UUID) -> String?
     func set(_ token: String, for server: UUID) throws

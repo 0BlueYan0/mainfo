@@ -23,10 +23,14 @@ struct Place: Equatable {
         notice = true
     }
 
-    /// What a tapped notification opens to, with nothing over it. The chat itself follows once the
-    /// name of the other player is known.
+    /// What a tapped notification or widget opens to, with nothing over it. The chat itself follows
+    /// once the name of the other player is known.
     mutating func show(_ target: LinkTarget) {
-        self = Place(tab: target == .feed ? .feed : .messages)
+        switch target {
+        case .chat, .player: self = Place(tab: .messages)
+        case .feed: self = Place(tab: .feed)
+        case .home: self = Place(tab: .home)
+        }
     }
 
     /// Whether that visit is still on screen, so that its answer may move on to a conversation.
@@ -248,6 +252,10 @@ struct MainView: View {
         case .chat(let player): pendingChat.ask(player)
         case .player(let player): openChat(player)
         case .feed: pendingChat.cancel()
+        case .home:
+            pendingChat.cancel()
+            // The living room, wherever it was left.
+            room = 1
         }
         openPending()
     }

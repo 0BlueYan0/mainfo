@@ -44,10 +44,12 @@ targets:
         # Xcode writes `production` when it exports for TestFlight.
         aps-environment: development
         com.apple.developer.usernotifications.communication: true
-        # New items go to the first group. The token of a server must not be in a shared one.
+        # New items go to the first group, the tokens of the servers too. The second is shared with
+        # the notification extension, which must not get them. The third has a copy for a widget.
         keychain-access-groups:
           - $(AppIdentifierPrefix)app.ccysoft.mainfo
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared
+          - $(AppIdentifierPrefix)app.ccysoft.mainfo.servers
     settings:
       groups: [iPhone]
       base:
@@ -80,13 +82,14 @@ targets:
     sources:
       - path: Notice
       - path: App/HeadDownload.swift
+      - path: App/KeychainGroup.swift
       - path: App/PushKeys.swift
     dependencies:
       - package: MainfoKit
     entitlements:
       path: Config/MainfoNotice.entitlements
       properties:
-        # Not the group of the app, which has the tokens.
+        # Not the group of the app or of the widget, which have the tokens.
         keychain-access-groups:
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.notice
           - $(AppIdentifierPrefix)app.ccysoft.mainfo.shared

@@ -17,7 +17,7 @@ case "$1 $last" in
     # Without these two it would not look into the extension.
     case "$*" in *--deep*--strict*) exit "${BROKEN_SIGNATURE:-0}" ;; esac
     exit 1 ;;
-  *.appex) cat "$SIGNED/notice.entitlements" ;;
+  *.appex) cat "$SIGNED/$(basename "$last").entitlements" ;;
   *) cat "$SIGNED/app.entitlements" ;;
 esac
 """
@@ -77,11 +77,19 @@ class ScriptTests(unittest.TestCase):
 
     def test_the_extension_is_looked_at_too(self):
         self.ipa.notice_entitlements["get-task-allow"] = True
-        self.assertFails(self.check(), "get-task-allow of the extension")
+        self.assertFails(self.check(), "get-task-allow of the notification extension")
+
+    def test_every_extension_is_checked_with_its_own_entitlements(self):
+        self.ipa.add_widget()
+        self.ipa.widget_info["CFBundleVersion"] = "42"
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.ipa.widget_entitlements["get-task-allow"] = True
+        self.assertFails(self.check(), "get-task-allow of the widget")
 
     def test_a_build_number_that_is_not_the_one_of_the_build(self):
         self.env["CI_BUILD_NUMBER"] = "43"
-        self.assertFails(self.check(), "build number of the extension")
+        self.assertFails(self.check(), "build number of the notification extension")
 
     def test_a_broken_signature_fails(self):
         self.env["BROKEN_SIGNATURE"] = "1"

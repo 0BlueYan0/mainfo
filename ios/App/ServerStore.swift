@@ -11,7 +11,7 @@ struct SavedServer: Codable, Hashable, Identifiable {
     var player: Player
 }
 
-/// A tapped notification the screen has yet to act on.
+/// A tapped notification or widget the screen has yet to act on.
 struct LinkRequest: Equatable {
     /// Tapping the same one again asks again.
     let id = UUID()
@@ -44,6 +44,8 @@ final class ServerStore {
     @ObservationIgnored var onReconnect: (() -> Void)?
     /// Called when the notifications of a server are none of this phone's any more.
     @ObservationIgnored var onForget: ((UUID) -> Void)?
+    /// Called when a widget would show something else.
+    @ObservationIgnored var reloadWidgets: (() -> Void)?
     private var active = false
     /// The pairing form asked for by a link or a button.
     var pairing: PairPrefill? {
@@ -70,6 +72,11 @@ final class ServerStore {
     private let directory: URL
     private let tokens: any TokenStore
     private let keys: any NoticeKeyStore
+    /// `nil` where there are no widgets, as in the samples.
+    private let shared: (any SharedServersStore)?
+    private let language: String
+    /// The list is there and could not be read, which is not the same as having no server.
+    private var unread = false
     /// `nil` in a build that no server can reach through Apple.
     private let registration: PushRegistration?
     private let makeTransport: TransportFactory
@@ -83,6 +90,8 @@ final class ServerStore {
 
     init(
         directory: URL, tokens: any TokenStore, keys: any NoticeKeyStore = MemoryNoticeKeys(),
+        shared: (any SharedServersStore)? = nil,
+        language: String = NoticeModel.language(Bundle.main.preferredLocalizations),
         registration: PushRegistration? = nil, makeTransport: @escaping TransportFactory,
         now: @escaping () -> Date = { Date() }
     ) {
@@ -90,6 +99,8 @@ final class ServerStore {
         self.directory = directory
         self.tokens = tokens
         self.keys = keys
+        self.shared = shared
+        self.language = language
         self.registration = registration
         self.makeTransport = makeTransport
         var folder = directory
@@ -99,18 +110,40 @@ final class ServerStore {
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
 
-        let saved = (try? Data(contentsOf: list)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        servers = saved?.servers ?? []
-        if let server = servers.first(where: { $0.id == saved?.selected }) ?? servers.first {
-            show(server)
-        }
+        load()
         registration?.onToken = { [weak self] token in
             Task { await self?.renewNotices(token: token) }
         }
     }
 
+    private func load() {
+        guard let data = try? Data(contentsOf: list) else {
+            // Before the first unlock after a restart it is there and cannot be read.
+            unread = FileManager.default.fileExists(atPath: list.path)
+            return
+        }
+        unread = false
+        let saved = try? JSONDecoder().decode(Saved.self, from: data)
+        // It is only there while there is no server.
+        if saved?.servers.isEmpty == false { leaveDemo() }
+        servers = saved?.servers ?? []
+        if let server = servers.first(where: { $0.id == saved?.selected }) ?? servers.first {
+            show(server)
+        }
+    }
+
+    /// The system may have started the app in the background when nothing could be read. Whoever
+    /// needs the servers first has the list read again, or would take it for empty.
+    private func loadIfUnread() {
+        if unread { load() }
+    }
+
     func setActive(_ active: Bool) {
+        let changed = self.active != active
         self.active = active
+        if active { loadIfUnread() }
+        let shared = active && share()
+        if changed || shared { reloadWidgets?() }
         if active { model?.start() } else { model?.stop() }
         // Notifications may have been allowed or turned off in the settings of the phone.
         if active, let notice { Task { await notice.becameActive() } }
@@ -156,11 +189,14 @@ final class ServerStore {
             show(.chat(player), of: server)
         case .feed(let server):
             show(.feed, of: server)
+        case .home(let server):
+            show(.home, of: server)
         }
     }
 
     /// What the person is to see of a server that is saved here.
     func show(_ target: LinkTarget, of server: UUID) {
+        loadIfUnread()
         // Pairing is not interrupted.
         guard pairing == nil, servers.contains(where: { $0.id == server }) else { return }
         // What the link closes on the way is not saved.
@@ -187,6 +223,7 @@ final class ServerStore {
             pairWait = (Self.key(base), now().addingTimeInterval(Double(seconds)))
             throw APIError.rateLimited(retryAfter: seconds)
         }
+        loadIfUnread()
         // Another host may be another machine that claims the id of a saved server, and would get
         // everything typed there from then on. Nothing changes before the answer.
         var confirmed = true
@@ -568,5 +605,25 @@ final class ServerStore {
         let saved = Saved(servers: servers, selected: model?.server.id)
         guard let data = try? JSONEncoder().encode(saved) else { return }
         try? data.write(to: list, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        unread = false
+        if share() { reloadWidgets?() }
+    }
+
+    /// Gives the widgets what changed. Says whether anything did.
+    private func share() -> Bool {
+        // The demo is not saved, so it is not shared either.
+        guard let shared, !unread, demo == nil else { return false }
+        let old = try? shared.read()
+        var new = SharedServers(
+            servers: servers.map {
+                SharedServers.Server(
+                    id: $0.id, name: $0.name, address: $0.address, player: $0.player,
+                    token: tokens.token(for: $0.id))
+            }, selected: model?.server.id, language: language)
+        // Without a server nobody needs it.
+        if !servers.isEmpty { new.widgetToken = old?.widgetToken }
+        guard new != old else { return false }
+        // An app that was signed without the group cannot, and has no widgets.
+        return (try? shared.write(new)) != nil
     }
 }

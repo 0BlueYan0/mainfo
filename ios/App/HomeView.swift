@@ -1,17 +1,6 @@
 import Foundation
 import MainfoKit
 
-/// Who gets a place on the sofa, and how many do not.
-struct SofaSeats {
-    let players: [Player]
-    let more: Int
-
-    init(_ online: [Player]) {
-        players = Array(online.prefix(3))
-        more = online.count - players.count
-    }
-}
-
 #if canImport(SwiftUI)
 import SwiftUI
 

@@ -34,12 +34,13 @@ enum NoticeStep: Equatable {
     case waiting, current, done
 }
 
-/// What a tapped notification asks to see.
+/// What a tapped notification or widget asks to see.
 enum LinkTarget: Equatable {
     case chat(UUID)
     /// The name is known too, from a notification only the server can have made.
     case player(Player)
     case feed
+    case home
 }
 
 /// The notifications of one server. Every server has its own, so nothing typed or set for one can

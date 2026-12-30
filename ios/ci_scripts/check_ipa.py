@@ -10,11 +10,31 @@ import plistlib
 import re
 import sys
 import zipfile
+from pathlib import Path
+from typing import NamedTuple
 
 APP_ID = "app.ccysoft.mainfo"
 NOTICE_ID = "app.ccysoft.mainfo.notice"
-# Has the keys of the notifications, and is all the extension may read of the app.
+WIDGET_ID = "app.ccysoft.mainfo.widget"
+# Has the keys of the notifications, and is all the notification extension may read of the app.
 SHARED_GROUP = "app.ccysoft.mainfo.shared"
+# Has a copy of the servers with their tokens, and is all the widget may read of the app.
+SERVERS_GROUP = "app.ccysoft.mainfo.servers"
+
+
+class Extension(NamedTuple):
+    owner: str
+    identifier: str
+    groups: list
+    required: bool
+
+
+# By the name in PlugIns, after which the file with its entitlements is called too.
+EXTENSIONS = {
+    "MainfoNotice.appex": Extension(
+        "notification extension", NOTICE_ID, [NOTICE_ID, SHARED_GROUP], True),
+    "MainfoWidget.appex": Extension("widget", WIDGET_ID, [WIDGET_ID, SERVERS_GROUP], False),
+}
 # The same names "Package the IPA" of the ios workflow looks for.
 TEST_DATA = re.compile(r"/samples/|stream\.txt|event-[a-z-]+\.json")
 APP_ROOT = re.compile(r"Payload/[^/]+\.app/")
@@ -54,15 +74,18 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
             return [f"expected one app in Payload, found {len(roots)}"]
         app = roots[0]
         info = read_plist(z.read(app + "Info.plist"))
-        extension_info = re.compile(re.escape(app) + r"PlugIns/[^/]+\.appex/Info\.plist")
+        extension_info = re.compile(re.escape(app) + r"PlugIns/([^/]+\.appex)/Info\.plist")
         extensions = {
-            name[: -len("Info.plist")]: read_plist(z.read(name))
-            for name in names
-            if extension_info.fullmatch(name)
+            m.group(1): read_plist(z.read(m.group(0)))
+            for m in map(extension_info.fullmatch, names)
+            if m
         }
+        inside = re.compile(re.escape(app) + r"(.*\.appex)/")
+        folders = {m.group(1) for m in map(inside.match, names) if m}
+        roots = {"app": app, **{name: f"{app}PlugIns/{name}/" for name in extensions}}
         manifests = {
-            root: z.read(root + "PrivacyInfo.xcprivacy")
-            for root in (app, *extensions)
+            name: z.read(root + "PrivacyInfo.xcprivacy")
+            for name, root in roots.items()
             if root + "PrivacyInfo.xcprivacy" in names
         }
 
@@ -74,10 +97,18 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
     if info.get("UIDeviceFamily") != [1]:
         problems.append(f"the app is for the device families {info.get('UIDeviceFamily')}, not [1]")
 
-    notice = next(
-        (root for root, i in extensions.items() if i.get("CFBundleIdentifier") == NOTICE_ID), None)
-    if notice is None:
-        problems.append(f"there is no notification extension {NOTICE_ID} in PlugIns")
+    # Wherever it is and even if it does not say what it is, as nobody would check it.
+    for folder in sorted(folders - {f"PlugIns/{name}" for name in extensions if name in EXTENSIONS}):
+        problems.append(f"unknown extension {folder}")
+    present = {name: known for name, known in EXTENSIONS.items() if name in extensions}
+    for name, known in EXTENSIONS.items():
+        if name not in present:
+            if known.required:
+                problems.append(f"there is no {known.owner} {known.identifier} in PlugIns")
+        elif extensions[name].get("CFBundleIdentifier") != known.identifier:
+            problems.append(
+                f"the identifier of the {known.owner} is "
+                f"{extensions[name].get('CFBundleIdentifier')!r}, not {known.identifier}")
 
     with open(app_entitlements, "rb") as file:
         signed = read_plist(file.read())
@@ -91,21 +122,24 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
         problems.append(
             f"MainfoPushEnvironment is {info.get('MainfoPushEnvironment')!r}, not 'production'")
     # Everything the app does not place goes to the first group, the tokens of the servers too.
-    if groups(signed) != [APP_ID, SHARED_GROUP]:
+    if groups(signed) != [APP_ID, SHARED_GROUP, SERVERS_GROUP]:
         problems.append(f"the Keychain groups of the app are {groups(signed)}")
 
-    if len(extension_entitlements) < len(extensions):
-        problems.append("the entitlements of the extension were not read")
-    for path in extension_entitlements:
+    entitlements = {Path(path).name: path for path in extension_entitlements}
+    for name, known in present.items():
+        path = entitlements.get(name + ".entitlements")
+        if path is None:
+            problems.append(f"the entitlements of the {known.owner} were not read")
+            continue
         with open(path, "rb") as file:
             signed = read_plist(file.read())
         if signed.get("get-task-allow"):
-            problems.append("get-task-allow of the extension is true")
-        if groups(signed) != [NOTICE_ID, SHARED_GROUP]:
-            problems.append(f"the Keychain groups of the extension are {groups(signed)}")
+            problems.append(f"get-task-allow of the {known.owner} is true")
+        if groups(signed) != known.groups:
+            problems.append(f"the Keychain groups of the {known.owner} are {groups(signed)}")
 
-    for root, owner in ((app, "app"), (notice, "extension")):
-        problem = root and manifest_problem(manifests.get(root), owner)
+    for name, owner in (("app", "app"), *((name, known.owner) for name, known in present.items())):
+        problem = manifest_problem(manifests.get(name), owner)
         if problem:
             problems.append(problem)
 
@@ -116,16 +150,17 @@ def check(ipa, app_entitlements, extension_entitlements, build_number):
     if info.get("CFBundleVersion") != build_number:
         problems.append(
             f"the build number of the app is {info.get('CFBundleVersion')!r}, not {build_number!r}")
-    if notice and extensions[notice].get("CFBundleVersion") != build_number:
-        problems.append(
-            f"the build number of the extension is "
-            f"{extensions[notice].get('CFBundleVersion')!r}, not {build_number!r}")
+    for name, known in present.items():
+        if extensions[name].get("CFBundleVersion") != build_number:
+            problems.append(
+                f"the build number of the {known.owner} is "
+                f"{extensions[name].get('CFBundleVersion')!r}, not {build_number!r}")
 
     test_data = [name for name in names if TEST_DATA.search(name)]
     if test_data:
         problems.append(f"the build contains test data: {', '.join(test_data[:5])}")
     # Without the table every death and advancement silently stays in English.
-    if not any(name.endswith("/game-text.zh-Hant.json") for name in names):
+    if app + "game-text.zh-Hant.json" not in names:
         problems.append("the build lacks game-text.zh-Hant.json")
 
     # Without the key App Store Connect holds the build back until somebody answers by hand.
