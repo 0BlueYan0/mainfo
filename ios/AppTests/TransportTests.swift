@@ -212,3 +212,68 @@ final class HeadDownloadTests: XCTestCase {
         XCTAssertEqual(configuration.timeoutIntervalForResource, 15)
     }
 }
+
+/// What a widget asks with, against real redirects and lengths.
+final class WidgetTransportTests: XCTestCase {
+    private func answer(_ head: String, body: String = "") -> String {
+        "HTTP/1.1 \(head)\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+    }
+
+    private func send(to server: LocalServer, _ transport: WidgetTransport = .init()) async throws -> HTTPReply {
+        var request = URLRequest(url: server.url)
+        request.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        return try await transport.send(request)
+    }
+
+    func testTheReplyIsPassedOn() async throws {
+        let server = try await LocalServer(
+            response: answer("503 Service Unavailable\r\nRetry-After: 7\r\nSet-Cookie: a=b", body: "abc"))
+        let transport = WidgetTransport()
+        let reply = try await send(to: server, transport)
+        XCTAssertEqual(reply.status, 503)
+        XCTAssertEqual(reply.body, Data("abc".utf8))
+        XCTAssertEqual(reply.retryAfter, 7)
+        _ = try await send(to: server, transport)
+        XCTAssertEqual(server.requests.count, 2)
+        XCTAssertTrue(server.requests[0].contains("Bearer secret"))
+        XCTAssertFalse(server.requests[1].contains("Cookie:"))
+    }
+
+    /// The token must not get to another host.
+    func testARedirectIsNotFollowed() async throws {
+        let target = try await LocalServer(response: answer("200 OK", body: "abc"))
+        for status in ["302 Found", "307 Temporary Redirect"] {
+            let server = try await LocalServer(
+                response: answer("\(status)\r\nLocation: \(target.url.absoluteString)"))
+            let reply = try await send(to: server)
+            XCTAssertEqual(reply.status, Int(status.prefix(3)))
+        }
+        XCTAssertEqual(target.requests, [])
+    }
+
+    func testMoreThanAMegabyteIsGivenUp() async throws {
+        let limit = WidgetTransport.limit
+        let most = try await LocalServer(response: answer("200 OK", body: String(repeating: "a", count: limit)))
+        let reply = try await send(to: most)
+        XCTAssertEqual(reply.body.count, limit)
+        let more = try await LocalServer(
+            response: answer("200 OK", body: String(repeating: "a", count: limit + 1)))
+        do {
+            _ = try await send(to: more)
+            XCTFail("too much was taken")
+        } catch {
+            XCTAssertTrue(error is HeadPicture.TooLarge)
+        }
+    }
+
+    func testAServerThatStopsHalfWayIsGivenUp() async throws {
+        let server = try await LocalServer(
+            response: "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc", keepOpen: true)
+        do {
+            _ = try await send(to: server, WidgetTransport(timeout: .seconds(1)))
+            XCTFail("a silent server has to fail")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+    }
+}

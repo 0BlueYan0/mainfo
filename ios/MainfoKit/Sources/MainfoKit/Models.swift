@@ -3,6 +3,11 @@ import Foundation
 public struct Player: Codable, Hashable, Sendable {
     public let uuid: UUID
     public let name: String
+
+    public init(uuid: UUID, name: String) {
+        self.uuid = uuid
+        self.name = name
+    }
 }
 
 public enum EventType: String, Codable, Sendable {

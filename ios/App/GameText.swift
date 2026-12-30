@@ -18,19 +18,24 @@ enum GameText {
     }
 
     /// One pass over the template, so a `%` inside an argument is only text. Returns `nil` when
-    /// the template asks for more arguments than there are.
-    private static func fill(_ template: String, _ args: [String]) -> String? {
+    /// the template asks for more arguments than there are. The words of the app have an `@` where
+    /// those of the game have an `s`.
+    static func fill(_ template: String, _ args: [String]) -> String? {
         var result = ""
         var rest = Substring(template)
-        while let found = rest.range(of: #"%[1-9]\$s"#, options: .regularExpression) {
+        while let found = rest.range(of: #"%[1-9]\$[s@]"#, options: .regularExpression) {
             let digit = rest[rest.index(after: found.lowerBound)].wholeNumberValue ?? 0
             guard digit >= 1, digit <= args.count else { return nil }
             // Chinese is written without spaces, unlike the names the templates make room for.
             let argument = args[digit - 1]
             var head = rest[..<found.lowerBound]
             var tail = rest[found.upperBound...]
-            if head.last == " ", isChinese(argument.first) { head = head.dropLast() }
-            if tail.first == " ", isChinese(argument.last) { tail = tail.dropFirst() }
+            if head.last == " ", isChinese(head.dropLast().last), isChinese(argument.first) {
+                head = head.dropLast()
+            }
+            if tail.first == " ", isChinese(tail.dropFirst().first), isChinese(argument.last) {
+                tail = tail.dropFirst()
+            }
             result += String(head) + argument
             rest = tail
         }

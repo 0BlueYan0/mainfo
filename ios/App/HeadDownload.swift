@@ -92,9 +92,10 @@ enum HeadPicture {
             && frame.maxY > 0 && frame.minY < viewport.height
     }
 
-    /// Gives up as soon as there is more than a head can be, without waiting for the rest.
-    static func collect<Bytes: AsyncSequence>(_ bytes: Bytes) async throws -> Data
-    where Bytes.Element == UInt8 {
+    /// Gives up as soon as there is more than that, without waiting for the rest.
+    static func collect<Bytes: AsyncSequence>(
+        _ bytes: Bytes, upTo limit: Int = limit
+    ) async throws -> Data where Bytes.Element == UInt8 {
         var data = Data()
         for try await byte in bytes {
             guard data.count < limit else { throw TooLarge() }

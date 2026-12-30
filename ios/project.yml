@@ -28,6 +28,11 @@ targets:
     sources:
       - path: App
       - path: Notice/NoticeMaker.swift
+      # What a widget shows, for the tests.
+      - path: Widget/WidgetFetch.swift
+      - path: Widget/WidgetSchedule.swift
+      - path: Widget/WidgetSnapshot.swift
+      - path: Widget/WidgetWords.swift
       # The Chinese of deaths and advancements, shared with the mod. Release builds need it too.
       - path: ../protocol/game-text.zh-Hant.json
         buildPhase: resources

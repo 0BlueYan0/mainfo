@@ -848,6 +848,23 @@
         }
       }
     },
+    "%@ reached %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reached %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 達成 %2$@"
+          }
+        }
+      }
+    },
     "Server started" : {
       "extractionState" : "manual",
       "localizations" : {
