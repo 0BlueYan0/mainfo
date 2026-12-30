@@ -25,6 +25,7 @@ Everything is JSON in UTF-8 over HTTPS. Paths start with `/api/v1`, except the p
 | `PUT /api/v1/push` | `push-request` | `204` |
 | `POST /api/v1/push/test` | `push-test-request` | `204` once the notification service took it |
 | `DELETE /api/v1/push` | | `204`, also when there was nothing to turn off |
+| `PUT /api/v1/push/widget` | `push-widget-request` | `204` |
 | `POST /api/v1/chat` | `chat-request` | `202` |
 | `POST /api/v1/msg` | `msg-request`, `to` is a player name | `202` |
 | `DELETE /api/v1/device` | | `204`, the token stops working |
@@ -193,6 +194,28 @@ There is no link: an app opens the chat with `player` for `msg`, the public chat
 `apns-notification.json` is one example for the tests of both sides: the `key`, the `payload` as Apple gets it and the `content` inside. It was made with the key bytes 0 to 31 and the nonce bytes `a0` to `ab`.
 
 Apple drops a notification a day after the event, and a `join` after 10 minutes. A device is `failed` when Apple no longer knows its token.
+
+### Widgets
+
+The widgets of an iPhone ask for `status` and `events` by themselves. On a server with a key for Apple, the mod can also ask Apple to wake them when something has changed. `PUT /api/v1/push/widget` registers the token which WidgetKit gives for this, sample `push-widget-request`:
+
+| Field of a request | Value |
+|---|---|
+| `topic` | The bundle id of the app, the same as `apns.topic` of `GET /api/v1/push`. Not the topic which Apple gets |
+| `environment` | `production` or `sandbox`, the same as `apns.environment` |
+| `token` | The push token of the widgets in hex, 64 to 200 characters and an even number of them. The server keeps it in lowercase |
+
+A server without the key, another `topic` or `environment`, or anything else wrong is a `bad_request`. There is one token per device, and the next `PUT` replaces it. One token is kept for one device only, whoever's it is. The server never answers with it. It is kept apart from the settings of the notifications: turning those off changes nothing here, and they need not be on. It goes when the device is revoked, and when Apple no longer knows it. A mod from before widgets answers `404` `not_found`.
+
+There is no request to remove a token. Instead it is forgotten once the server has been open for 24 hours since its last `PUT`, not counting the time in which it was closed. Apps register again when the token has changed, when the device was paired again, and otherwise every 6 hours.
+
+A phone is woken when somebody joins or leaves, dies, earns an advancement or finishes a quest, and when the server has started. Not for chat or `/msg`. The player's own events count, also while they are in the game. A banned player, or one not on the whitelist, is not woken. The first change is sent at once, and then at most one every 5 minutes, with the changes in between sent as one. A failure of Apple is tried again at the next of these, three times at most. When the server stops, every phone is woken once more after the server has stopped taking requests, so that the widget finds it gone. A server which crashes or loses its network sends nothing.
+
+Apple gets `apns-push-type: widgets`, `apns-topic: <topic>.push-type.widgets`, `apns-expiration: 0`, `apns-priority: 10` and always the same payload, which says nothing of what happened:
+
+```json
+{"aps":{"content-changed":true}}
+```
 
 ## Game text
 

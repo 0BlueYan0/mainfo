@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -25,6 +26,8 @@ import mainfo.common.push.ApnsKey;
 import mainfo.common.push.BarkClient;
 import mainfo.common.push.PushStore;
 import mainfo.common.push.Pusher;
+import mainfo.common.push.WidgetPusher;
+import mainfo.common.push.WidgetStore;
 import mainfo.common.quest.GameFiles;
 import mainfo.common.quest.QuestService;
 import mainfo.common.quest.QuestSource;
@@ -46,7 +49,11 @@ public final class MainfoCore implements Closeable {
     private final EventStore events;
     private final Skins skins;
     private final PushStore pushStore;
+    private final WidgetStore widgetStore;
     private Pusher pusher;
+    private WidgetPusher widgets;
+    /** Whether the server has answered requests, or could have. */
+    private boolean serving;
     private QuestService quests;
     /** Who each pairing link is for, which the page shows. At most one per player. */
     private final Map<String, PlayerRef> links = new HashMap<>();
@@ -56,7 +63,8 @@ public final class MainfoCore implements Closeable {
     private boolean closed;
 
     private MainfoCore(MainfoConfig config, Clock clock, DeviceStore devices, EventStore events,
-            Skins skins, PushStore pushStore) {
+            Skins skins, PushStore pushStore, WidgetStore widgetStore) {
+        this.widgetStore = widgetStore;
         this.pushStore = pushStore;
         this.config = config;
         this.clock = clock;
@@ -124,7 +132,9 @@ public final class MainfoCore implements Closeable {
             UUID id = serverId(dataDir.resolve("server-id"));
             Skins skins = Skins.open(dataDir.resolve("skins.json"));
             PushStore pushStore = PushStore.open(dataDir.resolve("push.json"));
-            core = new MainfoCore(config, tuning.clock(), devices, events, skins, pushStore);
+            WidgetStore widgetStore = WidgetStore.open(dataDir.resolve("widgets.json"));
+            core = new MainfoCore(
+                    config, tuning.clock(), devices, events, skins, pushStore, widgetStore);
             if (quests != null) {
                 core.quests = new QuestService(
                         quests, files, dataDir, config.downloadAssets(), tuning.clock(),
@@ -162,9 +172,15 @@ public final class MainfoCore implements Closeable {
         server = new MainfoServer(
                 this, config, game, id, events, pairing, this::pairView, quests, tuning);
         pusher = new Pusher(pushStore, devices, game, skins, id, clock, bark, apns);
+        widgets = new WidgetPusher(widgetStore, devices, game, apns);
         pipeline = new EventPipeline(events, QUEUE_CAPACITY, event -> {
             server.publish(event);
-            pusher.offer(event);
+            try {
+                pusher.offer(event);
+            } finally {
+                // A failure of the notifications must not keep a change from the widgets.
+                widgets.offer(event);
+            }
         });
         cleanup = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "mainfo-cleanup");
@@ -184,6 +200,7 @@ public final class MainfoCore implements Closeable {
             quests.start();
         }
         server.start();
+        serving = true;
     }
 
     private static UUID serverId(Path file) throws IOException {
@@ -275,6 +292,11 @@ public final class MainfoCore implements Closeable {
         return pusher;
     }
 
+    /** Waking the widgets, and their tokens. */
+    public WidgetPusher widgets() {
+        return widgets;
+    }
+
     /**
      * A one-time link to a page that adds a phone for the player. The player's earlier link stops
      * working. May write a file, so it must not be called on the game's main thread.
@@ -322,12 +344,20 @@ public final class MainfoCore implements Closeable {
             return;
         }
         closed = true;
+        // Before anything changes, or a widget would be woken while the server still answers.
+        if (widgets != null) {
+            widgets.hold();
+        }
         // Before the server, which would wait for the requests that wait for them.
         if (pusher != null) {
             pusher.stopTests();
         }
         if (server != null) {
             server.stopAccepting();
+        }
+        // Early, so that waiting for it overlaps with the rest.
+        if (widgets != null && serving) {
+            widgets.farewell(() -> server.awaitRefusing(Duration.ofSeconds(1)));
         }
         if (pipeline != null) {
             pipeline.close();
@@ -340,6 +370,9 @@ public final class MainfoCore implements Closeable {
         }
         if (pusher != null) {
             pusher.close();
+        }
+        if (widgets != null) {
+            widgets.close();
         }
         if (cleanup != null) {
             cleanup.shutdown();

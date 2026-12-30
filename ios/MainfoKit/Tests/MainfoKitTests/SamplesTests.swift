@@ -132,6 +132,8 @@ struct SamplesTests {
                 try checkBody(transport, name)
             case "apns-notification.json":
                 break  // Opened in `NoticePayloadTests`.
+            case "push-widget-request.json":
+                break  // Nothing here writes it yet.
             case "push-request.json":
                 let transport = FakeTransport(204)
                 try await APIClient(baseURL: base, token: "t", transport: transport)

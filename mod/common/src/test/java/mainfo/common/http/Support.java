@@ -66,6 +66,8 @@ final class Support {
         volatile Throwable failure;
         /** Runs when a stream checks whether it may send, to hold it at that point. */
         volatile Runnable beforeSend = () -> {};
+        /** Runs when somebody asks whether a player is allowed, to act at that point. */
+        volatile Runnable beforeAllow = () -> {};
         /** Runs while a chat message is being handled. */
         volatile Runnable beforeBroadcast = () -> {};
 
@@ -84,6 +86,7 @@ final class Support {
         @Override
         public boolean isAllowed(UUID player) {
             fail();
+            beforeAllow.run();
             if (Thread.currentThread().getName().equals("mainfo-stream")) {
                 beforeSend.run();
             }
@@ -203,6 +206,12 @@ final class Support {
         /** With a key for Apple, whose notifications go to a fake one. */
         Fixture(Path dir, BarkClient bark, ApnsClient apple) throws IOException {
             this(dir, PUBLIC_URL, "", null, bark, apple);
+        }
+
+        /** With a key for Apple and other intervals and limits. */
+        Fixture(Path dir, BarkClient bark, ApnsClient apple, MainfoServer.Tuning tuning)
+                throws IOException {
+            this(dir, PUBLIC_URL, "", tuning, bark, apple);
         }
 
         private Fixture(Path dir, String publicUrl, String bluemapUrl, MainfoServer.Tuning tuning,

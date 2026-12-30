@@ -23,6 +23,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
@@ -58,6 +59,9 @@ public final class ApnsClient {
     private static final Duration SAY_AGAIN = Duration.ofHours(1);
     private static final Pattern DEVICE_TOKEN = Pattern.compile("[0-9a-f]{64,200}");
     private static final Pattern REASON = Pattern.compile("[A-Za-z]{1,64}");
+    /** Says only that there is something new, so that Apple learns nothing else. */
+    private static final byte[] WIDGET =
+            "{\"aps\":{\"content-changed\":true}}".getBytes(StandardCharsets.UTF_8);
 
     private record Token(String text, long issuedMillis, long issuedNanos) {}
 
@@ -149,21 +153,39 @@ public final class ApnsClient {
      * @param expiration in seconds since 1970, after which Apple drops it
      */
     Result send(String device, String collapseId, long expiration, byte[] payload) {
+        return post(device, payload, request -> request
+                .header("apns-topic", topic)
+                .header("apns-push-type", "alert")
+                .header("apns-priority", "10")
+                .header("apns-expiration", Long.toString(expiration))
+                .header("apns-collapse-id", collapseId));
+    }
+
+    /**
+     * Wakes the widgets of a phone and waits for the answer. Apple is not to keep it, as the widget
+     * also asks by itself.
+     */
+    Result wakeWidgets(String device) {
+        return post(device, WIDGET, request -> request
+                .header("apns-topic", topic + ".push-type.widgets")
+                .header("apns-push-type", "widgets")
+                .header("apns-priority", "10")
+                .header("apns-expiration", "0"));
+    }
+
+    private Result post(String device, byte[] payload, Consumer<HttpRequest.Builder> headers) {
         if (!DEVICE_TOKEN.matcher(device).matches()) {
             return Result.REFUSED;
         }
         Token used = token();
         for (boolean again = false; ; again = true) {
             HttpClient client = http();
-            HttpRequest request = HttpRequest.newBuilder(server.resolve("/3/device/" + device))
-                    .header("authorization", "bearer " + used.text())
-                    .header("apns-topic", topic)
-                    .header("apns-push-type", "alert")
-                    .header("apns-priority", "10")
-                    .header("apns-expiration", Long.toString(expiration))
-                    .header("apns-collapse-id", collapseId)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
-                    .build();
+            HttpRequest.Builder builder =
+                    HttpRequest.newBuilder(server.resolve("/3/device/" + device))
+                            .header("authorization", "bearer " + used.text())
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+            headers.accept(builder);
+            HttpRequest request = builder.build();
             Beginning beginning = new Beginning();
             CompletableFuture<HttpResponse<String>> sent =
                     client.sendAsync(request, info -> beginning);

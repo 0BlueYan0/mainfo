@@ -62,6 +62,13 @@ public final class FakeApple implements Closeable {
     private final KeyPair pair;
     /** Holds every answer until it is counted down. */
     public volatile CountDownLatch hold;
+    /** Holds the answers for one device only, until its latch is counted down. */
+    public final Map<String, CountDownLatch> holds = new ConcurrentHashMap<>();
+    /** How many of the next requests for a device get the connection closed without an answer. */
+    public final Map<String, java.util.concurrent.atomic.AtomicInteger> drops =
+            new ConcurrentHashMap<>();
+    /** Runs as a request arrives, before it is listed and answered. */
+    public volatile java.util.function.Consumer<Request> arriving = request -> {};
 
     public FakeApple() throws IOException {
         try (FakeBark certificate = new FakeBark()) {
@@ -83,14 +90,22 @@ public final class FakeApple implements Closeable {
                     headers.put(name.toLowerCase(java.util.Locale.ROOT), values.get(0)));
             Request request = check(exchange.getRequestMethod(), path, headers, payload,
                     exchange.getRemoteAddress().getPort());
+            arriving.accept(request);
+            // Before it is listed, so that a test which saw the request may release it.
+            CountDownLatch mine = holds.get(request.token());
             requests.add(request);
-            CountDownLatch wait = hold;
+            CountDownLatch wait = mine != null ? mine : hold;
             if (wait != null) {
                 try {
                     wait.await(30, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
+            }
+            java.util.concurrent.atomic.AtomicInteger drop = drops.get(request.token());
+            if (drop != null && drop.getAndDecrement() > 0) {
+                exchange.close();
+                return;
             }
             Queue<Reply> queued = once.get(request.token());
             Reply reply = queued == null ? null : queued.poll();
@@ -159,7 +174,7 @@ public final class FakeApple implements Closeable {
         return URI.create("https://localhost:" + server.getAddress().getPort());
     }
 
-    private ApnsKey key() {
+    ApnsKey key() {
         return new ApnsKey(pair.getPrivate(), KEY_ID, TEAM_ID);
     }
 
@@ -179,6 +194,7 @@ public final class FakeApple implements Closeable {
         if (wait != null) {
             wait.countDown();
         }
+        holds.values().forEach(CountDownLatch::countDown);
         server.stop(0);
         threads.shutdownNow();
     }

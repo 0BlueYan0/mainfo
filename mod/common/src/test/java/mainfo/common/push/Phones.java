@@ -25,6 +25,8 @@ final class Phones {
     static final class Game implements GameBridge {
         final List<PlayerRef> online = new CopyOnWriteArrayList<>();
         final Set<UUID> banned = ConcurrentHashMap.newKeySet();
+        /** Thrown when asked whether a player is allowed, while set. */
+        volatile RuntimeException failure;
 
         @Override
         public String serverName() {
@@ -38,6 +40,9 @@ final class Phones {
 
         @Override
         public boolean isAllowed(UUID player) {
+            if (failure != null) {
+                throw failure;
+            }
             return !banned.contains(player);
         }
 

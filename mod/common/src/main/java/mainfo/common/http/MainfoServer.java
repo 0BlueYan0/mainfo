@@ -14,7 +14,9 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.StringReader;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
@@ -29,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -54,6 +57,7 @@ import mainfo.common.push.BarkClient;
 import mainfo.common.push.PushStore;
 import mainfo.common.push.PushTarget;
 import mainfo.common.push.Pusher;
+import mainfo.common.push.WidgetStore;
 import mainfo.common.quest.QuestService;
 import mainfo.common.quest.Reply;
 import mainfo.common.store.EventStore;
@@ -111,10 +115,20 @@ public final class MainfoServer {
      * @param waitingQuests  requests for quests that may wait for a thread
      * @param questPatience  how long one of them waits for the game before the phone is told to ask
      *                       again
+     * @param stopping       runs what closes the listening socket, which tests delay
      */
     public record Tuning(Clock clock, Duration ping, Duration requestTimeout, Duration streamDrain,
             Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue, int waitingQuests,
-            Duration questPatience) {
+            Duration questPatience, Executor stopping) {
+        /** Closing the socket on a thread of its own. */
+        public Tuning(Clock clock, Duration ping, Duration requestTimeout, Duration streamDrain,
+                Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue, int waitingQuests,
+                Duration questPatience) {
+            this(clock, ping, requestTimeout, streamDrain, cleanupPeriod, beforeCleanup,
+                    streamQueue, waitingQuests, questPatience,
+                    task -> threads("mainfo-stop").newThread(task).start());
+        }
+
         /** With the usual limits for quests. */
         public Tuning(Clock clock, Duration ping, Duration requestTimeout, Duration streamDrain,
                 Duration cleanupPeriod, Runnable beforeCleanup, int streamQueue) {
@@ -184,6 +198,8 @@ public final class MainfoServer {
     /** How many threads may wait for a body that was already refused. */
     private final Semaphore lingering = new Semaphore(2);
     private final HttpServer http;
+    /** Kept, as the server cannot say it any more once it has stopped. */
+    private final InetSocketAddress address;
     private final ScheduledThreadPoolExecutor timer;
     private final ThreadPoolExecutor requests;
     private final ThreadLocal<Deadline> deadlines = new ThreadLocal<>();
@@ -216,6 +232,7 @@ public final class MainfoServer {
         this.pairFailures = new RateLimiter(10, Duration.ofMinutes(1), tuning.clock());
         this.pushTests = new RateLimiter(5, Duration.ofMinutes(1), tuning.clock());
         this.http = bind(config.bind(), config.port());
+        this.address = http.getAddress();
         this.timer = new ScheduledThreadPoolExecutor(1, threads("mainfo-timer"));
         timer.setRemoveOnCancelPolicy(true);
         this.requests = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS,
@@ -301,7 +318,30 @@ public final class MainfoServer {
     public void stopAccepting() {
         closing = true;
         // stop() closes the listening socket at once and then waits, which close() cuts short.
-        threads("mainfo-stop").newThread(() -> http.stop(10)).start();
+        tuning.stopping().execute(() -> http.stop(10));
+    }
+
+    /**
+     * Waits until the socket of {@link #stopAccepting} is closed, which another thread does. A
+     * connection which is taken after that call is closed unanswered all the same.
+     */
+    public void awaitRefusing(Duration limit) {
+        InetAddress host = address.getAddress().isAnyLocalAddress()
+                ? InetAddress.getLoopbackAddress() : address.getAddress();
+        InetSocketAddress here = new InetSocketAddress(host, address.getPort());
+        long end = System.nanoTime() + limit.toNanos();
+        while (System.nanoTime() < end) {
+            // Windows tries a refused connection again for seconds, so it is not waited for.
+            try (Socket probe = new Socket()) {
+                probe.connect(here, 200);
+                Thread.sleep(10);
+            } catch (IOException e) {
+                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     public void close() {
@@ -442,6 +482,10 @@ public final class MainfoServer {
                         case "DELETE" -> deletePush(exchange);
                         default -> throw new Refusal(405, "method_not_allowed");
                     }
+                }
+                case "/api/v1/push/widget" -> {
+                    require(exchange, "PUT");
+                    setWidget(exchange);
                 }
                 case "/api/v1/push/test" -> {
                     require(exchange, "POST");
@@ -798,6 +842,26 @@ public final class MainfoServer {
                     mention, follow, death, advancement, quest, followed, failed);
         });
         // It may have been revoked while the settings were being saved.
+        if (devices.list(device.player()).stream().noneMatch(d -> d.id().equals(device.id()))) {
+            store.remove(device.id());
+        }
+        sendEmpty(exchange, 204);
+    }
+
+    private void setWidget(HttpExchange exchange) throws IOException, Refusal {
+        DeviceStore.Device device = authenticate(exchange);
+        JsonObject body = body(exchange);
+        String topic = string(body, "topic");
+        String environment = string(body, "environment");
+        String token = WidgetStore.token(string(body, "token"))
+                .orElseThrow(() -> new Refusal(400, "bad_request"));
+        if (core.pusher().apns().filter(apns -> apns.topic().equals(topic)
+                && apns.environment().equals(environment)).isEmpty()) {
+            throw new Refusal(400, "bad_request");
+        }
+        WidgetStore store = core.widgets().store();
+        store.put(device.id(), device.player(), token);
+        // It may have been revoked while the token was being saved.
         if (devices.list(device.player()).stream().noneMatch(d -> d.id().equals(device.id()))) {
             store.remove(device.id());
         }
