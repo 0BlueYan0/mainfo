@@ -32,6 +32,11 @@ import UIKit
 /// `-quests-stuck` nothing to do, `-quests-full` all done, `-quests-none` no quests, and
 /// `-quests-load` never finishes reading them.
 ///
+/// Playtime is that of the six of the demo with `-design`, where the one who looks is fourth, and
+/// that of the sample file without. `-rank-old` is a mod too old to count it, `-rank-empty` has
+/// nobody in any list, `-rank-one` only the one who looks, and `-rank-many` a hundred others and
+/// the one who looks at place 137.
+///
 /// No sample ever asks mc-heads.net. With `-design`, Alex and Sam have heads and Kai has none.
 enum SampleData {
     /// Faces for the screenshots and the tests, 8 by 8. Alex's is a file as mc-heads.net sent it,
@@ -85,6 +90,11 @@ enum SampleData {
                 try? JSONEncoder().encode(cache).write(to: directory.appending(path: name))
             }
             if server.offline && server.design {
+                if let data = server.playTimes,
+                    let times = try? JSONDecoder().decode(PlayTimes.self, from: data)
+                {
+                    RankStore(directory: directory, server: paired.server.id).write(times)
+                }
                 keepQuests(directory.appending(path: "quests-\(paired.server.id.uuidString.lowercased())"))
             }
         }
@@ -201,6 +211,27 @@ private struct SampleServer: Sendable {
                 .utf8)
     }
 
+    /// `nil` for a mod too old to count playtime.
+    var playTimes: Data? {
+        let viewer = Self.fields(paired.player)
+        // Robin takes the row of Kai, unless the one who looks is Kai.
+        let six =
+            design
+            ? [DesignSample.alex, DesignSample.sam, DesignSample.mia, nil, DesignSample.noah, DesignSample.ivy]
+                .map { json -> [String: Any] in
+                    guard let json else { return viewer }
+                    return try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+                }
+            : nil
+        return SamplePlaytime.answer(
+            arguments, viewer: viewer, six: six,
+            sample: { Self.data("playtime-response.json") })
+    }
+
+    private static func fields(_ player: Player) -> [String: Any] {
+        ["uuid": player.uuid.uuidString.lowercased(), "name": player.name]
+    }
+
     /// Sam and Mia, who is away, are followed.
     var push: Data {
         let kinds = #""kinds":["msg","mention","follow","death","advancement","quest"]"#
@@ -294,6 +325,62 @@ private struct SampleServer: Sendable {
     }
 }
 
+/// The answers about playtime of the samples.
+private enum SamplePlaytime {
+    /// `six` are the people of the design. `nil` for `-rank-old`.
+    static func answer(
+        _ arguments: Set<String>, viewer: [String: Any], six: [[String: Any]]?, sample: () -> Data
+    ) -> Data? {
+        if arguments.contains("-rank-old") { return nil }
+        let lists: [String: Any]
+        if arguments.contains("-rank-empty") {
+            lists = whole { _ in [] }
+        } else if arguments.contains("-rank-one") {
+            lists = whole { list in
+                [row(1, viewer, 22_800, 3_600, before: list == "all" ? 260_000 : nil)]
+            }
+        } else if arguments.contains("-rank-many") {
+            lists = whole { many($0, viewer: viewer) }
+        } else if let six {
+            lists = DemoServer.playTimes(six)
+        } else {
+            return sample()
+        }
+        return try! JSONSerialization.data(withJSONObject: lists)
+    }
+
+    private static func whole(_ rows: (String) -> [[String: Any]]) -> [String: Any] {
+        Dictionary(uniqueKeysWithValues: ["podium", "today", "week", "month", "all"].map { ($0, rows($0)) })
+    }
+
+    private static func row(
+        _ rank: Int, _ player: [String: Any], _ active: Int, _ afk: Int, before: Int?
+    ) -> [String: Any] {
+        var fields: [String: Any] = ["rank": rank, "player": player, "active": active, "afk": afk]
+        fields["before"] = before
+        return fields
+    }
+
+    /// The first hundred and then the one who looks, as a server answers. The podium has three.
+    private static func many(_ list: String, viewer: [String: Any]) -> [[String: Any]] {
+        // The most anybody has in the list. Only `all` can be of more than a thousand hours.
+        let top =
+            ["podium": 680_000, "today": 36_000, "week": 200_000, "month": 700_000, "all": 1_500_000][list]!
+        func made(_ rank: Int, _ player: [String: Any]) -> [String: Any] {
+            let share = 201 - rank
+            return row(
+                rank, player, top / 200 * share, top / 1_000 * share,
+                before: list == "all" ? 15_000 * share : nil)
+        }
+        let others = (1...(list == "podium" ? 3 : 100)).map { rank in
+            // The second has a name as long as the game allows.
+            let name = rank == 2 ? "PumpkinFarmer_07" : String(format: "Player_%03d", rank)
+            return made(rank, ["uuid": String(format: "00000000-0000-0000-0001-%012d", rank), "name": name])
+        }
+        return list == "podium" ? others : others + [made(137, viewer)]
+    }
+}
+
 /// The server, people and events of the design. The last bytes of the ids choose its colors.
 private enum DesignSample {
     static let server = #"{"id":"00000000-0000-0000-0000-0000000000aa","name":"All the Mons"}"#
@@ -304,10 +391,11 @@ private enum DesignSample {
     static let otherServer = #"{"id":"00000000-0000-0000-0000-0000000000aa","name":"Example Server"}"#
     static let mia = #"{"uuid":"00000000-0000-0000-0000-00000000001b","name":"Mia"}"#
     static let noah = #"{"uuid":"00000000-0000-0000-0000-00000000001c","name":"Noah"}"#
+    static let ivy = #"{"uuid":"00000000-0000-0000-0000-00000000001f","name":"Ivy"}"#
     static let more = [
         #"{"uuid":"00000000-0000-0000-0000-00000000001d","name":"Leo"}"#,
         #"{"uuid":"00000000-0000-0000-0000-000000000026","name":"PumpkinFarmer_07"}"#,
-        #"{"uuid":"00000000-0000-0000-0000-00000000001f","name":"Ivy"}"#,
+        ivy,
         #"{"uuid":"00000000-0000-0000-0000-000000000023","name":"Zoe"}"#,
     ]
 
@@ -495,6 +583,11 @@ private struct SampleTransport: HTTPTransport {
         case ("POST", "pair"): return HTTPReply(body: SampleServer.data("pair-response.json"), status: 200)
         case ("GET", "status"): return HTTPReply(body: try JSONEncoder().encode(server.status), status: 200)
         case ("GET", "skins"): return HTTPReply(body: try server.skins(), status: 200)
+        case ("GET", "playtime"):
+            guard let answer = server.playTimes else {
+                return HTTPReply(body: Data(#"{"error":"not_found"}"#.utf8), status: 404)
+            }
+            return HTTPReply(body: answer, status: 200)
         case ("POST", "test") where server.arguments.contains("-test-fails"):
             return HTTPReply(body: SampleServer.data("error-push-failed.json"), status: 502)
         case ("POST", "test") where server.arguments.contains("-test-hangs"):

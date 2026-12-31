@@ -160,6 +160,11 @@ final class DemoTests: XCTestCase {
         await quests.settled()
         XCTAssertEqual(quests.page, .ready)
 
+        // Playtime.
+        let ranks = try XCTUnwrap(store.ranks)
+        await ranks.refresh()
+        XCTAssertTrue(ranks.available)
+
         model.stop()
         store.setActive(false)
         XCTAssertEqual(network.requests.map(\.url), [])
@@ -477,6 +482,68 @@ final class DemoTests: XCTestCase {
         XCTAssertNil(fingers.dragged(to: moved(6), at: touched + 1))
         XCTAssertEqual(fingers.dragged(to: moved(20), at: touched + 1.2), moved(20))
         XCTAssertEqual(fingers.pinched(by: 2, from: 5), 10)
+    }
+
+    // MARK: Playtime
+
+    private let ranked = ["Alex", "Sam", "Mia", "Kai", "Noah", "Ivy"]
+
+    func testThePeopleOfTheRankingAreThoseOfTheRestOfTheDemo() {
+        let ids = ranked.map { DemoServer.player($0).uuid }
+        XCTAssertEqual(Set(ids).count, 6)
+        for player in DemoServer.online + DemoServer.followed {
+            XCTAssertTrue(ids.contains(player.uuid), player.name)
+        }
+        // The four of before keep the colors of the design.
+        XCTAssertEqual(
+            ["Alex", "Sam", "Kai", "Mia"].map { DemoServer.player($0).uuid.uuidString.suffix(1) },
+            ["0", "1", "2", "3"])
+    }
+
+    func testTheRankingOfTheDemoAddsUp() async throws {
+        let store = makeStore()
+        _ = try await enter(store)
+        let ranks = try XCTUnwrap(store.ranks)
+        await ranks.refresh()
+        let times = try XCTUnwrap(ranks.times)
+        XCTAssertEqual(times.podium.map(\.player.name), ["Alex", "Sam", "Mia"])
+        let lists = [times.today, times.week, times.month, times.all]
+        for list in lists {
+            XCTAssertEqual(list.count, 6)
+            XCTAssertEqual(list.map(\.rank), Array(1...6))
+            XCTAssertEqual(list.map(\.counted), list.map(\.counted).sorted(by: >))
+            XCTAssertTrue(list.allSatisfy { $0.counted >= 60 })
+            XCTAssertEqual(list[3].player, DemoServer.me)
+            XCTAssertEqual(Set(list.map(\.player)), Set(ranked.map(DemoServer.player)))
+        }
+        XCTAssertEqual(times.podium.map(\.rank), [1, 2, 3])
+        XCTAssertFalse(times.podium.contains { $0.player == DemoServer.me })
+        // Kai is fourth of the last 30 days too: less than the third, and more than the rest.
+        let kai = try XCTUnwrap(times.month.first { $0.player == DemoServer.me })
+        XCTAssertLessThan(kai.active, times.podium[2].active)
+
+        func row(_ list: [PlayTimes.Entry], _ player: Player) throws -> PlayTimes.Entry {
+            try XCTUnwrap(list.first { $0.player == player })
+        }
+        for player in ranked.map(DemoServer.player) {
+            // Today is in this week, which is in the last 30 days, then this month and all of it.
+            var longer = [
+                try row(times.today, player), try row(times.week, player), try row(times.month, player),
+                try row(times.all, player),
+            ]
+            if let thirty = times.podium.first(where: { $0.player == player }) {
+                longer.insert(thirty, at: 2)
+            }
+            XCTAssertEqual(longer.map(\.active), longer.map(\.active).sorted(), player.name)
+            XCTAssertEqual(longer.map(\.afk), longer.map(\.afk).sorted(), player.name)
+        }
+        // Somebody who was away longer than at the controls is behind those who were not.
+        XCTAssertTrue(times.week.contains { $0.afk > $0.active && $0.rank > 1 })
+        XCTAssertEqual(times.all.filter { $0.before != nil }.count, 4)
+        for list in [times.today, times.week, times.month, times.podium] {
+            XCTAssertTrue(list.allSatisfy { $0.before == nil })
+        }
+        store.leaveDemo()
     }
 
     // MARK: Quests

@@ -1,0 +1,19 @@
+{
+  "podium": [
+    {"rank": 1, "player": {"uuid": "6f1c2f5e-8f0b-4c55-9d1e-2b7a4c0d9e11", "name": "Alex"}, "active": 150000, "afk": 21000},
+    {"rank": 2, "player": {"uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405", "name": "Sam"}, "active": 98000, "afk": 12000}
+  ],
+  "today": [],
+  "week": [
+    {"rank": 1, "player": {"uuid": "6f1c2f5e-8f0b-4c55-9d1e-2b7a4c0d9e11", "name": "Alex"}, "active": 45000, "afk": 7200},
+    {"rank": 2, "player": {"uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405", "name": "Sam"}, "active": 30000, "afk": 1800}
+  ],
+  "month": [
+    {"rank": 1, "player": {"uuid": "6f1c2f5e-8f0b-4c55-9d1e-2b7a4c0d9e11", "name": "Alex"}, "active": 157000, "afk": 22000},
+    {"rank": 2, "player": {"uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405", "name": "Sam"}, "active": 101000, "afk": 12600}
+  ],
+  "all": [
+    {"rank": 1, "player": {"uuid": "6f1c2f5e-8f0b-4c55-9d1e-2b7a4c0d9e11", "name": "Alex"}, "active": 420000, "afk": 61000, "before": 360000},
+    {"rank": 2, "player": {"uuid": "b3a7d0c4-1e62-4f7f-8a35-90c1d2e3f405", "name": "Sam"}, "active": 610000, "afk": 30000}
+  ]
+}

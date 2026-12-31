@@ -21,6 +21,7 @@ Everything is JSON in UTF-8 over HTTPS. Paths start with `/api/v1`, except the p
 | `GET /api/v1/quests/chapter/<id>?lang=<language>` | optional `If-None-Match` header | `200` `quest-chapter-response` with an `ETag` header, or `304` |
 | `GET /api/v1/quests/state?lang=<language>` | optional `If-None-Match` header | `200` `quest-state-response` with an `ETag` header, or `304` |
 | `POST /api/v1/quests/icons` | `quest-icons-request` | `200` `quest-icons-response` |
+| `GET /api/v1/playtime` | | `200` `playtime-response` |
 | `GET /api/v1/push` | | `200` `push-response` or `push-off-response` |
 | `PUT /api/v1/push` | `push-request` | `204` |
 | `POST /api/v1/push/test` | `push-test-request` | `204` once the notification service took it |
@@ -123,6 +124,34 @@ The quests of FTB Quests, for one player and in one language, `zh-Hant` or `en`.
 `quests/icons` takes at most 64 names and answers with PNG files in Base64. Names it does not know are left out. A name always stands for the same picture, so keep them. A picture is square.
 
 A `404` with `no_quests`, or with `not_found` from a mod that is too old, means that there are no quests. A `404` with `no_chapter` only means that this chapter is gone or hidden by now: ask for the book again. While the server still reads them the answer is a `503` with a `Retry-After` header. A proxy can answer `503` too when the server is not running, so take one without that header, or one that does not end, as a server that cannot be reached.
+
+## Playtime
+
+Who has played the longest. `podium`, `today`, `week`, `month` and `all` are lists of players, each made of rows:
+
+| Field of a row | Value |
+|---|---|
+| `rank` | The place, from 1. The server ranks them, and no two share a place |
+| `player` | `{uuid, name}` |
+| `active` | Seconds in the game at the controls |
+| `afk` | Seconds in the game while away |
+| `before` | Only in `all`: seconds played while the mod did not count, which cannot be told apart. Left out if there are none |
+
+| List | Days, by the clock and time zone of the server |
+|---|---|
+| `podium` | The last 30 days, today and the 29 before it. At most the first 3 |
+| `today` | Since midnight |
+| `week` | Since Monday |
+| `month` | Since the 1st, so it differs from `podium` |
+| `all` | Every day so far, and `before` |
+
+Rows are in the order of `rank`. The longest time comes first: `active`, and in `all` `active` plus `before`. Equal times are ordered by name. Whoever has less than a minute in a list, `active` and `afk` together and in `all` `before` too, is not in it, and nor is a player who is banned or not on the whitelist, or whose name the server does not know yet. So a row can have an `active` of 0. A list has the first 100. When the one who asks is further down, their own row follows with its `rank`, but not in `podium`.
+
+Only `all` reaches back before the mod was updated to count this: `before` holds that time, and the other lists begin then. Time played later while the mod was not installed is added to `before` at the next start.
+
+A player is away once they have not turned their view, used an open container, switched the hotbar slot, chatted or run a command for 5 minutes, or what the owner set. All of that stop then counts as `afk`, so the last few minutes of `active` can turn into `afk` later.
+
+A `404` `not_found` means that the mod is too old to count playtime. Apps then show none.
 
 ## Notifications
 

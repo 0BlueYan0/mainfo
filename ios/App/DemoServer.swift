@@ -133,10 +133,51 @@ struct DemoServer: HTTPTransport {
             case "Sam": 1
             case "Kai": 2
             case "Mia": 3
-            default: 4
+            case "Noah": 4
+            case "Ivy": 5
+            default: 9
             }
         return decode(
             Player.self, ["uuid": "00000000-0000-4000-8000-00000000000\(number)", "name": name])
+    }
+
+    /// The answer to `playtime` with these six, who are in the places of Alex, Sam, Mia, Kai, Noah
+    /// and Ivy. Kai is the fourth of every list, to be seen below the podium.
+    static func playTimes(_ players: [[String: Any]]) -> [String: Any] {
+        /// Who, seconds at the controls, seconds away and, for some in `all`, seconds from before.
+        func list(_ rows: [(Int, Int, Int, Int?)]) -> [[String: Any]] {
+            rows.enumerated().map { place, row in
+                var fields: [String: Any] = [
+                    "rank": place + 1, "player": players[row.0], "active": row.1, "afk": row.2,
+                ]
+                fields["before"] = row.3
+                return fields
+            }
+        }
+        let (alex, sam, mia, kai, noah, ivy) = (0, 1, 2, 3, 4, 5)
+        return [
+            // The last 30 days, which hold the week and are in the month.
+            "podium": list([
+                (alex, 186_000, 22_000, nil), (sam, 171_000, 15_000, nil), (mia, 121_000, 9_000, nil),
+            ]),
+            "today": list([
+                (alex, 11_400, 1_200, nil), (sam, 9_000, 600, nil), (mia, 7_500, 0, nil),
+                (kai, 4_800, 900, nil), (noah, 2_400, 300, nil), (ivy, 1_500, 4_200, nil),
+            ]),
+            "week": list([
+                (sam, 45_000, 4_000, nil), (alex, 41_000, 5_200, nil), (mia, 30_600, 1_800, nil),
+                (kai, 22_800, 3_600, nil), (noah, 12_600, 900, nil), (ivy, 6_300, 16_200, nil),
+            ]),
+            "month": list([
+                (alex, 192_000, 22_800, nil), (sam, 176_400, 15_600, nil), (mia, 124_200, 9_300, nil),
+                (kai, 97_200, 15_000, nil), (noah, 54_000, 3_900, nil), (ivy, 28_800, 66_600, nil),
+            ]),
+            "all": list([
+                (alex, 520_000, 61_000, 540_000), (mia, 330_000, 25_000, 520_000),
+                (sam, 610_000, 52_000, nil), (kai, 270_000, 38_000, 260_000),
+                (noah, 200_000, 12_000, nil), (ivy, 60_000, 150_000, 90_000),
+            ]),
+        ]
     }
 
     private static func fields(_ player: Player) -> [String: Any] {
@@ -179,6 +220,11 @@ struct DemoServer: HTTPTransport {
                 .suffix(Int(Self.query(request, "limit") ?? 50))
             let events = page.reversed().map(Self.json).joined(separator: ",")
             return HTTPReply(body: Data(#"{"events":[\#(events)]}"#.utf8), status: 200)
+        case ("GET", "playtime"):
+            let players = ["Alex", "Sam", "Mia", "Kai", "Noah", "Ivy"].map {
+                Self.fields(Self.player($0))
+            }
+            return Self.reply(Self.playTimes(players))
         case ("GET", "skins"):
             return Self.reply([
                 "skins": [

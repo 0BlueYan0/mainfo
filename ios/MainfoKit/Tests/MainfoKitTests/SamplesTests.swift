@@ -8,7 +8,7 @@ struct SamplesTests {
     /// Fails on a sample nobody checks, so a new protocol message cannot slip past the app.
     @Test func everySampleFileIsUnderstood() async throws {
         let names = try Samples.names()
-        #expect(names.count >= 42)
+        #expect(names.count >= 43)
         for name in names {
             switch name {
             case "stream.txt":
@@ -77,6 +77,18 @@ struct SamplesTests {
                 #expect(state.open.count == 2)
                 #expect(state.half.map(\.isLocked) == [false, true])
                 #expect(state.half[0].tasks == [1, 3, 0, 1, 0])
+            case "playtime-response.json":
+                let times = try await answering(name).playTimes()
+                #expect(times.podium.map(\.player.name) == ["Alex", "Sam"])
+                #expect(times.today.isEmpty)
+                #expect(times.week.map(\.active) == [45000, 30000])
+                #expect(times.month.map(\.afk) == [22000, 12600])
+                #expect(times.all.map(\.before) == [360000, nil])
+                #expect(times.all.map(\.counted) == [780000, 610000])
+                for list in [times.podium, times.week, times.month, times.all] {
+                    #expect(list.map(\.rank) == Array(1...list.count))
+                    #expect(list.map(\.counted) == list.map(\.counted).sorted(by: >))
+                }
             case "quest-icons-request.json":
                 let transport = FakeTransport(200, Data(#"{"icons":{}}"#.utf8))
                 struct Names: Decodable { let icons: [String] }

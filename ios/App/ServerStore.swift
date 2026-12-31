@@ -36,6 +36,8 @@ final class ServerStore {
     private(set) var notice: NoticeModel?
     /// The quests of the server on screen.
     private(set) var quests: QuestModel?
+    /// The playtime of the server on screen.
+    private(set) var ranks: RankModel?
     private(set) var linked: LinkRequest?
     /// Set while the demo is on screen. It is in no list and keeps nothing.
     private(set) var demo: DemoServer?
@@ -155,6 +157,7 @@ final class ServerStore {
         // Notifications may have been allowed or turned off in the settings of the phone.
         if active, let notice { Task { await notice.becameActive() } }
         quests?.setActive(active)
+        ranks?.setActive(active)
         if active { retryRevocations() }
         // The system may have given the phone another address since. The answer comes to
         // `renewNotices`.
@@ -272,6 +275,7 @@ final class ServerStore {
         if model?.server.id == server.id {
             model?.discard()
             quests?.discard()
+            ranks?.discard()
         } else {
             model?.stop()
         }
@@ -280,6 +284,7 @@ final class ServerStore {
             if servers[index].player.uuid != server.player.uuid {
                 deleteCache(server.id)
                 deleteQuests(server.id)
+                deleteRanks(server.id)
                 outboxes[server.id] = nil
                 // Nor what they tapped, if it still waits for a screen.
                 linked = nil
@@ -288,6 +293,7 @@ final class ServerStore {
         } else {
             deleteCache(server.id)
             deleteQuests(server.id)
+            deleteRanks(server.id)
             servers.append(server)
         }
         // Another token, and maybe another account, with settings of its own.
@@ -392,6 +398,8 @@ final class ServerStore {
                 client: $0, language: NoticeModel.language([language]), store: nil, placeKey: nil)
         }
         quests?.setActive(active)
+        ranks = client(for: demo.server).map { RankModel(client: $0, store: nil, now: now) }
+        ranks?.setActive(active)
         if active { model.start() }
     }
 
@@ -414,6 +422,8 @@ final class ServerStore {
         notice = nil
         quests?.discard()
         quests = nil
+        ranks?.discard()
+        ranks = nil
         demo = nil
         demoHeads = nil
     }
@@ -469,6 +479,8 @@ final class ServerStore {
             notice = nil
             quests?.discard()
             quests = nil
+            ranks?.discard()
+            ranks = nil
         }
         forgetNotices(of: id)
         servers.removeAll { $0.id == id }
@@ -476,6 +488,7 @@ final class ServerStore {
         tokens.remove(for: id)
         deleteCache(id)
         deleteQuests(id)
+        deleteRanks(id)
         UserDefaults.standard.removeObject(forKey: Self.lastMapKey(id))
         if model == nil, let next = servers.first { show(next) }
         save()
@@ -551,6 +564,11 @@ final class ServerStore {
         directory.appending(path: "quests-\(id.uuidString.lowercased())")
     }
 
+    /// The model of this server has to be discarded before, or it may write it again.
+    private func deleteRanks(_ id: UUID) {
+        RankStore(directory: directory, server: id).delete()
+    }
+
     static func questPlaceKey(_ id: UUID) -> String {
         "quests.place.\(id.uuidString.lowercased())"
     }
@@ -579,6 +597,11 @@ final class ServerStore {
                 placeKey: Self.questPlaceKey(server.id))
         }
         quests?.setActive(active)
+        ranks?.discard()
+        ranks = client(for: server).map {
+            RankModel(client: $0, store: RankStore(directory: directory, server: server.id), now: now)
+        }
+        ranks?.setActive(active)
         if active { model.start() }
     }
 

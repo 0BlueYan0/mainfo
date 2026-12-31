@@ -293,6 +293,16 @@ public struct APIClient: Sendable, CustomStringConvertible, CustomDebugStringCon
         }
     }
 
+    /// Who has played the longest.
+    public func playTimes() async throws -> PlayTimes {
+        do {
+            let request = request("GET", "playtime")
+            return try decode(PlayTimes.self, from: await perform(request, expecting: 200))
+        } catch APIError.server(status: 404) {
+            throw APIError.notSupported
+        }
+    }
+
     /// Replaces all of the settings. The first call turns notifications on. Without `url` the
     /// server keeps the address it has.
     public func setPush(url: String?, language: String, settings: PushSettings) async throws {
