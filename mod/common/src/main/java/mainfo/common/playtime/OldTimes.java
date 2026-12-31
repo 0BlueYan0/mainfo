@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +59,24 @@ final class OldTimes {
                     skipped, statsFolder);
         }
         return ticks;
+    }
+
+    /** Whose files are there, whether or not they can be read. */
+    static Set<UUID> players(Path statsFolder) {
+        Set<UUID> players = new LinkedHashSet<>();
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(statsFolder, "*" + SUFFIX)) {
+            for (Path file : files) {
+                String name = file.getFileName().toString();
+                try {
+                    players.add(uuid(name.substring(0, name.length() - SUFFIX.length())));
+                } catch (IllegalArgumentException e) {
+                    // Not of the game.
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            // Reported when the files are read, unless nobody has played yet.
+        }
+        return players;
     }
 
     /** {@link UUID#fromString} also accepts shortened forms. */

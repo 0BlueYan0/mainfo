@@ -12,15 +12,19 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import mainfo.common.auth.DeviceStore;
 import mainfo.common.auth.PairingService;
 import mainfo.common.http.MainfoServer;
+import mainfo.common.playtime.PlayTimes;
+import mainfo.common.playtime.Reading;
 import mainfo.common.push.ApnsClient;
 import mainfo.common.push.ApnsKey;
 import mainfo.common.push.BarkClient;
@@ -50,6 +54,7 @@ public final class MainfoCore implements Closeable {
     private final Skins skins;
     private final PushStore pushStore;
     private final WidgetStore widgetStore;
+    private final PlayTimes playTimes;
     private Pusher pusher;
     private WidgetPusher widgets;
     /** Whether the server has answered requests, or could have. */
@@ -63,7 +68,8 @@ public final class MainfoCore implements Closeable {
     private boolean closed;
 
     private MainfoCore(MainfoConfig config, Clock clock, DeviceStore devices, EventStore events,
-            Skins skins, PushStore pushStore, WidgetStore widgetStore) {
+            Skins skins, PushStore pushStore, WidgetStore widgetStore, PlayTimes playTimes) {
+        this.playTimes = playTimes;
         this.widgetStore = widgetStore;
         this.pushStore = pushStore;
         this.config = config;
@@ -133,8 +139,11 @@ public final class MainfoCore implements Closeable {
             Skins skins = Skins.open(dataDir.resolve("skins.json"));
             PushStore pushStore = PushStore.open(dataDir.resolve("push.json"));
             WidgetStore widgetStore = WidgetStore.open(dataDir.resolve("widgets.json"));
-            core = new MainfoCore(
-                    config, tuning.clock(), devices, events, skins, pushStore, widgetStore);
+            // Last, as it has a thread at once. A day is one of the time zone of the server.
+            PlayTimes playTimes =
+                    PlayTimes.open(dataDir.resolve("playtime.json"), config.afkAfter());
+            core = new MainfoCore(config, tuning.clock(), devices, events, skins, pushStore,
+                    widgetStore, playTimes);
             if (quests != null) {
                 core.quests = new QuestService(
                         quests, files, dataDir, config.downloadAssets(), tuning.clock(),
@@ -283,6 +292,41 @@ public final class MainfoCore implements Closeable {
         }
     }
 
+    /**
+     * Takes what the game counted while the mod did not. Once at every start, before anybody can
+     * join, on the game thread: it lists the folder but reads the files on another thread. Does not
+     * throw.
+     *
+     * @param names  of the players whose name is known
+     * @param lookUp the name of somebody who is not in {@code names}, or null
+     */
+    public void readOldTimes(Path statsFolder, Map<UUID, String> names,
+            Function<UUID, String> lookUp) {
+        try {
+            playTimes.readOld(statsFolder, names, lookUp);
+        } catch (RuntimeException e) {
+            LOG.error("Cannot read the play time from before", e);
+        }
+    }
+
+    /**
+     * Takes everybody who is in the game now, about once a second, also when it is nobody. Safe on
+     * the game thread: does not wait for the disk or throw.
+     */
+    public void seePlayers(List<Reading> online) {
+        playTimes.see(online);
+    }
+
+    /** The player talked or gave a command. Safe on the game thread, like {@link #seePlayers}. */
+    public void acted(UUID player) {
+        playTimes.acted(player);
+    }
+
+    /** How long everybody has played. */
+    public PlayTimes playTimes() {
+        return playTimes;
+    }
+
     public Skins skins() {
         return skins;
     }
@@ -362,6 +406,8 @@ public final class MainfoCore implements Closeable {
         if (pipeline != null) {
             pipeline.close();
         }
+        // Before what waits for phones, as nothing of it is needed and it has times to write.
+        playTimes.close();
         if (server != null) {
             server.close();
         }

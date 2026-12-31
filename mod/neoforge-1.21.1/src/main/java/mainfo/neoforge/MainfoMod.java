@@ -71,6 +71,7 @@ public final class MainfoMod {
             }
             return;
         }
+        Safe.run("read the play time from before", () -> PlayerReadings.readOld(server, core));
         DeviceQueue devices = new DeviceQueue(server::execute);
         running = new Running(core, config, bridge, devices,
                 new MsgRouter(core::findPaired, core::recordMsg), discordThread,
@@ -88,6 +89,9 @@ public final class MainfoMod {
             return;
         }
         running = null;
+        // Everybody is still here, and the time since the last look counts too.
+        Safe.run("count the play time",
+                () -> mainfo.core().seePlayers(mainfo.bridge().readings(null)));
         mainfo.core().record(GameText.event(EventType.SERVER_STOP, null, null, null));
         mainfo.bridge().close();
         mainfo.devices().close();

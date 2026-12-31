@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -73,6 +74,18 @@ class OldTimesTest {
         assertEquals(Map.of(SAM, 5), read);
         String log = bytes.toString(StandardCharsets.UTF_8);
         assertEquals(true, log.contains("1 files"), log);
+    }
+
+    @Test
+    void whoHasAFileIsKnownWithoutReadingIt() throws IOException {
+        file(ALEX + ".json", "not json");
+        file(SAM + ".json", ticks("5"));
+        file("notes.json", ticks("5"));
+        file("1-2-3-4-5.json", ticks("5"));
+        file(new UUID(3, 0) + ".dat", ticks("5"));
+        assertEquals(Set.of(ALEX, SAM), OldTimes.players(dir));
+        assertEquals(Set.of(), OldTimes.players(dir.resolve("stats")));
+        assertEquals(Set.of(), OldTimes.players(dir.resolve(SAM + ".json")), "not a folder");
     }
 
     @Test

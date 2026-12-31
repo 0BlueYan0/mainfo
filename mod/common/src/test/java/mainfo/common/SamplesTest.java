@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -106,6 +107,27 @@ class SamplesTest {
             String url = sample(name).get("url").getAsString();
             assertEquals(Optional.of(url), BarkClient.address(url), name);
         }
+    }
+
+    @Test
+    void thePlaytimeSampleIsRankedAsTheServerDoes() throws IOException {
+        JsonObject lists = sample("playtime-response.json");
+        assertEquals(List.of("podium", "today", "week", "month", "all"),
+                List.copyOf(lists.keySet()));
+        lists.entrySet().forEach(list -> {
+            long last = Long.MAX_VALUE;
+            int rank = 0;
+            for (JsonElement element : list.getValue().getAsJsonArray()) {
+                JsonObject row = element.getAsJsonObject();
+                assertEquals(++rank, row.get("rank").getAsInt(), list.getKey());
+                UUID.fromString(row.getAsJsonObject("player").get("uuid").getAsString());
+                assertTrue(list.getKey().equals("all") || !row.has("before"), list.getKey());
+                long counted = row.get("active").getAsLong()
+                        + (row.has("before") ? row.get("before").getAsLong() : 0);
+                assertTrue(counted <= last, list.getKey());
+                last = counted;
+            }
+        });
     }
 
     /** Nobody could follow a sample whose parts name quests that are not there. */

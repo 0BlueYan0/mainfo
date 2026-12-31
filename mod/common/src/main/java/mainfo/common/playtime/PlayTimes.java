@@ -39,6 +39,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import mainfo.common.auth.DeviceStore;
@@ -191,6 +192,21 @@ public final class PlayTimes implements Closeable {
         } catch (RuntimeException e) {
             LOG.error("Cannot read the play time from before", e);
         }
+    }
+
+    /**
+     * The same, asking for the names that are missing. Lists the folder and asks before it returns,
+     * and only reads the files later.
+     *
+     * @param lookUp the name of a player, or null
+     */
+    public void readOld(Path statsFolder, Map<UUID, String> names,
+            Function<UUID, String> lookUp) {
+        Map<UUID, String> known = new HashMap<>(names);
+        for (UUID player : OldTimes.players(statsFolder)) {
+            known.computeIfAbsent(player, lookUp);
+        }
+        readOld(statsFolder, known);
     }
 
     /**

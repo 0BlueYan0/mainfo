@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import mainfo.common.EventType;
 import mainfo.common.PlayerRef;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
@@ -12,6 +13,7 @@ import net.minecraft.world.scores.Team;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.CommandEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
@@ -36,6 +38,10 @@ final class EventListeners {
         bus.addListener(EventPriority.LOWEST, false, ServerChatEvent.class, this::chat);
         bus.addListener(EventPriority.LOWEST, false, LivingDeathEvent.class, this::death);
         bus.addListener(AdvancementEvent.AdvancementEarnEvent.class, this::advancement);
+        // Also what other mods cancel: somebody typed it all the same.
+        bus.addListener(EventPriority.HIGHEST, true, ServerChatEvent.class,
+                event -> acted(event.getPlayer()));
+        bus.addListener(EventPriority.HIGHEST, true, CommandEvent.class, this::command);
     }
 
     private void tick(ServerTickEvent.Post event) {
@@ -45,6 +51,9 @@ final class EventListeners {
                 refresh(mainfo, null);
             }
         });
+        if (event.getServer().getTickCount() % SNAPSHOT_TICKS == 0) {
+            countTime(null);
+        }
     }
 
     private void login(PlayerEvent.PlayerLoggedInEvent event) {
@@ -58,11 +67,15 @@ final class EventListeners {
             mainfo.core().record(GameText.event(EventType.JOIN, player, null, null));
             refresh(mainfo, null);
         });
+        countTime(null);
     }
 
     private void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         handle("read the player lists", mainfo -> refresh(
                 mainfo, event.getEntity() instanceof ServerPlayer player ? player : null));
+        // Once with them, up to this moment, as a slow server may have looked long ago.
+        countTime(null);
+        countTime(event.getEntity() instanceof ServerPlayer player ? player : null);
         player(event.getEntity(), "record a logout", (mainfo, player) ->
                 mainfo.core().record(GameText.event(EventType.LEAVE, player, null, null)));
     }
@@ -71,6 +84,24 @@ final class EventListeners {
         player(event.getPlayer(), "record a chat message", (mainfo, player) ->
                 mainfo.core().record(GameText.event(
                         EventType.CHAT, player, event.getMessage().getString(), "game")));
+    }
+
+    /**
+     * What players type. A mod that runs a command in the name of a player cannot be told apart, but
+     * a sign can: it goes on while the button is held down.
+     */
+    private void command(CommandEvent event) {
+        handle("count the play time", mainfo -> {
+            CommandSourceStack source = event.getParseResults().getContext().getSource();
+            if (source.getEntity() instanceof ServerPlayer player && source.source == player) {
+                acted(player);
+            }
+        });
+    }
+
+    private void acted(ServerPlayer entity) {
+        player(entity, "count the play time", (mainfo, player) ->
+                mainfo.core().acted(player.getUUID()));
     }
 
     private void death(LivingDeathEvent event) {
@@ -105,6 +136,17 @@ final class EventListeners {
     private void refresh(MainfoMod.Running mainfo, ServerPlayer leaving) {
         mainfo.bridge().update(leaving);
         mainfo.core().seeSkins(mainfo.bridge().textures());
+    }
+
+    /**
+     * By itself, so that a failure does not keep the player lists from being read, or the other way
+     * round.
+     *
+     * @param leaving a player who is logging out and still in the list, or {@code null}
+     */
+    private void countTime(ServerPlayer leaving) {
+        handle("count the play time",
+                mainfo -> mainfo.core().seePlayers(mainfo.bridge().readings(leaving)));
     }
 
     private void handle(String what, Consumer<MainfoMod.Running> action) {

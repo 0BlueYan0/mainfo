@@ -467,6 +467,10 @@ public final class MainfoServer {
                     require(exchange, "GET");
                     skins(exchange);
                 }
+                case "/api/v1/playtime" -> {
+                    require(exchange, "GET");
+                    playtime(exchange);
+                }
                 case "/api/v1/map" -> {
                     require(exchange, "GET");
                     map(exchange);
@@ -753,6 +757,12 @@ public final class MainfoServer {
         } else {
             sendJson(exchange, 200, listing.json());
         }
+    }
+
+    private void playtime(HttpExchange exchange) throws IOException, Refusal {
+        DeviceStore.Device device = authenticate(exchange);
+        deadlines.get().disarm();
+        sendJson(exchange, 200, core.playTimes().ranking(device.player(), game::isAllowed));
     }
 
     /** Whether one of the tags of {@code If-None-Match} is this one, weak or not. */

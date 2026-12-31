@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Properties;
 import org.slf4j.Logger;
@@ -19,11 +20,13 @@ import org.slf4j.LoggerFactory;
  * @param downloadAssets whether the pictures and Chinese names of the game may be downloaded from
  *                      Mojang for the quests
  * @param apns           the key of the owner for the notifications of the iPhone
+ * @param afkAfter       how long a player does nothing until that time counts as away
  */
 public record MainfoConfig(
         String publicUrl, String bind, int port, int retentionDays, String bluemapUrl,
-        boolean downloadAssets, Apns apns) {
+        boolean downloadAssets, Apns apns, Duration afkAfter) {
     private static final Logger LOG = LoggerFactory.getLogger("Mainfo");
+    private static final int AFK_MINUTES = 5;
     private static final MainfoConfig DEFAULTS = new MainfoConfig("", "127.0.0.1", 8765, 30, "http://127.0.0.1:8100");
 
     /**
@@ -42,6 +45,13 @@ public record MainfoConfig(
             // Someone may have pasted the key itself into one of them.
             return "Apns";
         }
+    }
+
+    /** With the usual time until a player is away. */
+    public MainfoConfig(String publicUrl, String bind, int port, int retentionDays,
+            String bluemapUrl, boolean downloadAssets, Apns apns) {
+        this(publicUrl, bind, port, retentionDays, bluemapUrl, downloadAssets, apns,
+                Duration.ofMinutes(AFK_MINUTES));
     }
 
     /** Without the key for Apple. */
@@ -67,6 +77,11 @@ public record MainfoConfig(
 
             # Events and private messages older than this many days are deleted. 0 keeps everything.
             retention-days=30
+
+            # For the list of who has played the longest: a player who has not turned, used an open
+            # container, switched the hotbar slot, chatted or run a command for this many minutes
+            # counts as away, from 1 to 1440. A change only counts from then on.
+            afk-minutes=5
 
             # The web map of BlueMap on this server, which Mainfo shows in the apps. BlueMap has no
             # login of its own, so it should only listen on 127.0.0.1. Leave empty to turn the map off.
@@ -136,7 +151,9 @@ public record MainfoConfig(
                         values.getProperty("apns-key-id", "").trim(),
                         values.getProperty("apns-team-id", "").trim(),
                         values.getProperty("apns-topic", Apns.NONE.topic).trim(),
-                        values.getProperty("apns-environment", Apns.NONE.environment).trim()));
+                        values.getProperty("apns-environment", Apns.NONE.environment).trim()),
+                Duration.ofMinutes(
+                        number(values, "afk-minutes", 1, 1440, AFK_MINUTES, AFK_MINUTES)));
     }
 
     private static boolean download(String value) {

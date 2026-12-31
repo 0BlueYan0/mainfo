@@ -32,4 +32,11 @@ class SourcesTest {
             assertFalse(source.contains(".record(") || source.contains(".recordMsg("), name);
         }
     }
+
+    @Test
+    void messagesFromTheAppDoNotCountAsPlaying() throws IOException {
+        for (String name : new String[] {"NeoForgeBridge", "PhoneMessages"}) {
+            assertFalse(source(name).contains("acted("), name);
+        }
+    }
 }

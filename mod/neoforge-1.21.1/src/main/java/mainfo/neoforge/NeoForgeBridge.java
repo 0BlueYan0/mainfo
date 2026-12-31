@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import mainfo.common.GameBridge;
 import mainfo.common.PlayerRef;
+import mainfo.common.playtime.Reading;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -76,6 +77,15 @@ final class NeoForgeBridge implements GameBridge {
             }
         }
         return textures;
+    }
+
+    /**
+     * What tells who is playing. Must be called on the server thread.
+     *
+     * @param leaving a player who is logging out and still in the list, or {@code null}
+     */
+    List<Reading> readings(ServerPlayer leaving) {
+        return PlayerReadings.of(server.getPlayerList().getPlayers(), leaving);
     }
 
     private static Set<UUID> ids(Collection<? extends StoredUserEntry<GameProfile>> entries) {

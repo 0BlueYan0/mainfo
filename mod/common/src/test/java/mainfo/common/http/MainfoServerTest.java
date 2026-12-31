@@ -904,7 +904,7 @@ class MainfoServerTest {
 
     @Test
     void startFailsCleanlyWhenAFileCannotBeOpened() throws Exception {
-        for (String name : List.of("devices.json", "server-id")) {
+        for (String name : List.of("devices.json", "server-id", "playtime.json")) {
             // The previous round started once, which created the file.
             Files.deleteIfExists(dir.resolve(name));
             Path blocker = Files.createDirectories(dir.resolve(name).resolve("x"));

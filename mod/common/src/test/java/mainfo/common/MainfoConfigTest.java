@@ -3,9 +3,13 @@ package mainfo.common;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -106,6 +110,37 @@ class MainfoConfigTest {
     })
     void badValuesFallBackToDefaults(String line) throws IOException {
         assertEquals(DEFAULTS, load(line));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "5", "30", "1440", " 7 "})
+    void theMinutesUntilAPlayerIsAwayAreRead(String minutes) throws IOException {
+        assertEquals(Duration.ofMinutes(Integer.parseInt(minutes.trim())),
+                load("afk-minutes =" + minutes).afkAfter());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-5", "1441", "2.5", "five", "", "5 minutes"})
+    void unusableMinutesAreFiveAndTheLogSaysSo(String minutes) throws IOException {
+        PrintStream original = System.err;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(bytes, true, StandardCharsets.UTF_8));
+        try {
+            assertEquals(Duration.ofMinutes(5), load("afk-minutes=" + minutes).afkAfter());
+        } finally {
+            System.setErr(original);
+        }
+        String log = bytes.toString(StandardCharsets.UTF_8);
+        assertTrue(log.contains("afk-minutes must be a number from 1 to 1440, using 5"), log);
+    }
+
+    @Test
+    void withoutTheSettingItIsFiveMinutes() throws IOException {
+        assertEquals(Duration.ofMinutes(5), load("port=9000").afkAfter());
+        assertEquals(Duration.ofMinutes(5), load("bind=\\u12").afkAfter(), "an unreadable file");
+        Path file = dir.resolve("new/mainfo.properties");
+        assertEquals(Duration.ofMinutes(5), MainfoConfig.load(file).afkAfter());
+        assertTrue(Files.readString(file).contains("\nafk-minutes=5\n"));
     }
 
     @ParameterizedTest
