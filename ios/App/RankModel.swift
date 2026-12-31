@@ -15,6 +15,8 @@ final class RankModel {
 
     /// The last answer, `nil` before there was one.
     private(set) var times: PlayTimes?
+    /// When the server said so, also if that was before the app was started.
+    private(set) var updated: Date?
     /// Not before an answer, so that nothing appears for a mod that is too old and goes again.
     private(set) var available: Bool
 
@@ -45,6 +47,7 @@ final class RankModel {
         let kept = store?.read()
         times = kept
         available = kept != nil
+        updated = kept == nil ? nil : store?.written
     }
 
     /// Asks the server, unless it answered within the last minute. Whoever asks while a question
@@ -93,10 +96,12 @@ final class RankModel {
             times = answer
             available = true
             answered = now()
+            updated = answered
             store?.write(answer)
         } catch APIError.notSupported {
             guard !discarded else { return }
             times = nil
+            updated = nil
             available = false
             // The mod may be updated at any time.
             answered = nil

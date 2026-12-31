@@ -188,7 +188,7 @@ jobs:
         run: |
           set -o pipefail
           new="LightMap DarkMap LargeMap LightNotifications DarkNotifications LargeNotifications"
-          quests="LightQuests DarkQuests LargeQuests"
+          quests="LightQuests DarkQuests LargeQuests LightRanks DarkRanks LargeRanks"
           case "${{ matrix.part }}" in
             new) names=$new pick=-only-testing tests= ;;
             quests) names=$quests pick=-only-testing tests= ;;

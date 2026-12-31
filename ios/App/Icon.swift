@@ -60,6 +60,7 @@ enum Icon: CaseIterable {
     case up
     case eyeOff
     case phone
+    case podium
 
     var path: String {
         switch self {
@@ -120,6 +121,7 @@ enum Icon: CaseIterable {
         case .box: "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"
         case .up: "M6 15l6-6 6 6"
         case .eyeOff: "M4 4l16 16M9.500 5.900A9.600 9.600 0 0 1 12 5.500C18 5.500 21.500 12 21.500 12a17 17 0 0 1-2.800 3.500M6.200 7.800C3.800 9.500 2.500 12 2.500 12S6 18.500 12 18.500c1.600 0 3-.400 4.200-1M10 10a3 3 0 0 0 4 4"
+        case .podium: "M3 20v-7h6v7M9 20V6h6v14M15 20v-5h6v5M2.500 20h19"
         case .phone: "M8 2.500h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.500 18.500h3"
         }
     }

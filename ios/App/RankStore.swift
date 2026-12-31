@@ -16,6 +16,10 @@ struct RankStore {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(PlayTimes.self, from: $0) }
     }
 
+    var written: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+    }
+
     func write(_ times: PlayTimes) {
         guard let data = try? JSONEncoder().encode(times) else { return }
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

@@ -119,7 +119,7 @@ final class DrawingTests: XCTestCase {
     // MARK: - Icons
 
     func testEveryIconStaysInsideItsBox() throws {
-        XCTAssertEqual(Icon.allCases.count, 58)
+        XCTAssertEqual(Icon.allCases.count, 59)
         for icon in Icon.allCases {
             let box = try bounds(icon.path)
             XCTAssertGreaterThanOrEqual(box[0], 0, "\(icon)")
@@ -200,6 +200,11 @@ final class DrawingTests: XCTestCase {
             ("questEdge", \.questEdge, 0x4A3220, 0x1C120A),
             ("questLock", \.questLock, 0xE3C7A8, 0x7C5836),
             ("questHalf", \.questHalf, 0xFFFFFF, 0xF3EBDD),
+            ("gold", \.gold, 0xFFC533, 0xFFC533), ("goldInk", \.goldInk, 0x3A2700, 0x3A2700),
+            ("silver", \.silver, 0xDDE1EC, 0xC3C8D8), ("silverInk", \.silverInk, 0x1A1C2B, 0x1A1C2B),
+            ("bronze", \.bronze, 0xD98B52, 0xC97B45), ("bronzeInk", \.bronzeInk, 0x2A1200, 0x2A1200),
+            ("played", \.played, 0x2B4FC7, 0x7FA6FF), ("away", \.away, 0xB56F00, 0xFFC04A),
+            ("before", \.before, 0x757CA0, 0x8D93B0), ("before2", \.before2, 0xA9AEC6, 0x565C78),
         ]
     }
 
@@ -221,6 +226,9 @@ final class DrawingTests: XCTestCase {
             ("screen", \.screen, 0x1C2140, 0x10132B), ("shade", \.shade, 0x77748F, 0x4A4657),
             ("moon", \.moon, 0xF1F2FA, 0xF1F2FA), ("paper", \.paper, 0x9AA4D8, 0x7E88C4),
             ("paperInk", \.paperInk, 0x1B2260, 0x141A4A), ("pinBg", \.pinBg, 0xF1F3FF, 0xD3D8F2),
+            ("gold", \.gold, 0x665720, 0x806E29), ("goldInk", \.goldInk, 0xFFFFFF, 0xFFFFFF),
+            ("silver", \.silver, 0x586392, 0x6270AD), ("silverInk", \.silverInk, 0xFFFFFF, 0xFFFFFF),
+            ("bronze", \.bronze, 0x573D33, 0x644537), ("bronzeInk", \.bronzeInk, 0xFFFFFF, 0xFFFFFF),
         ]
     }
 

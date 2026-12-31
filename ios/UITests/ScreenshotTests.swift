@@ -100,6 +100,85 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    func testLightRanks() {
+        ranks("light")
+    }
+
+    @MainActor
+    func testDarkRanks() {
+        ranks("dark", ["-dark"])
+    }
+
+    @MainActor
+    func testLargeRanks() {
+        ranks("large", Self.largeText)
+    }
+
+    /// The podium and the list behind it, on real sheets and with real fingers.
+    @MainActor
+    private func ranks(_ suffix: String, _ extra: [String] = []) {
+        func room(_ flags: [String]) -> XCUIApplication {
+            let app = launch(["-sample", "-design"] + flags + extra)
+            let left = app.buttons["左邊的房間"].firstMatch
+            XCTAssertTrue(left.waitForExistence(timeout: 20))
+            left.tap()
+            settle(app)
+            return app
+        }
+        let app = room([])
+        let podium = app.buttons["podium"].firstMatch
+        XCTAssertTrue(podium.waitForExistence(timeout: 10))
+        shoot(app, "shot-rank-room-\(suffix)")
+        podium.tap()
+        XCTAssertTrue(app.buttons["rank-week"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["rank-week"].firstMatch.isSelected)
+        settle(app)
+        shoot(app, "shot-rank-list-\(suffix)")
+        // Pulled up a little, the first three are rows.
+        let list = app.scrollViews.containing(.button, identifier: "Alex").firstMatch
+        let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -60)))
+        settle(app)
+        shoot(app, "shot-rank-rows-\(suffix)")
+        let alex = app.buttons["Alex"].firstMatch
+        XCTAssertTrue(alex.exists)
+        XCTAssertGreaterThan(alex.frame.width, 300, "still on the stage")
+        app.buttons["rank-all"].firstMatch.tap()
+        settle(app)
+        XCTAssertLessThan(app.buttons["Alex"].firstMatch.frame.width, 200, "another range starts on the stage")
+        app.buttons["Alex"].firstMatch.tap()
+        settle(app)
+        shoot(app, "shot-rank-all-\(suffix)")
+        app.buttons["關閉"].firstMatch.tap()
+        XCTAssertTrue(podium.waitForExistence(timeout: 5))
+
+        let many = room(["-rank-many"])
+        many.buttons["podium"].firstMatch.tap()
+        XCTAssertTrue(many.buttons["rank-month"].firstMatch.waitForExistence(timeout: 5))
+        many.buttons["rank-month"].firstMatch.tap()
+        settle(many)
+        shoot(many, "shot-rank-many-\(suffix)")
+
+        let offline = room(["-offline"])
+        shoot(offline, "shot-rank-room-offline-\(suffix)")
+        offline.buttons["podium"].firstMatch.tap()
+        XCTAssertTrue(element(offline, containing: "上次更新").waitForExistence(timeout: 5))
+        settle(offline)
+        shoot(offline, "shot-rank-offline-\(suffix)")
+
+        let empty = room(["-rank-empty"])
+        shoot(empty, "shot-rank-room-empty-\(suffix)")
+        empty.buttons["podium"].firstMatch.tap()
+        XCTAssertTrue(empty.staticTexts["還沒有人"].firstMatch.waitForExistence(timeout: 5))
+        settle(empty)
+        shoot(empty, "shot-rank-empty-\(suffix)")
+
+        let old = room(["-rank-old"])
+        XCTAssertFalse(old.buttons["podium"].firstMatch.exists)
+        shoot(old, "shot-rank-room-old-\(suffix)")
+    }
+
+    @MainActor
     private func demo(_ suffix: String, _ extra: [String] = []) {
         // `-pair` starts a sample with no server.
         let app = launch(["-sample", "-pair"] + extra)

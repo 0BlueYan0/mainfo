@@ -144,6 +144,156 @@ final class PictureTests: XCTestCase {
         add(picture)
     }
 
+    func testThePodium() async throws {
+        func podium(_ flags: [String], only count: Int = 3, me place: Int? = nil) async throws -> LeftRoom {
+            let (store, ranks) = try await ranking(flags)
+            defer { store.setActive(false) }
+            let people = Array(try XCTUnwrap(ranks.times).podium.prefix(count))
+            let me = try place.map { people[$0 - 1].player } ?? XCTUnwrap(store.model).server.player
+            return LeftRoom(podium: Podium(people: RankRows(people), me: me, open: {}))
+        }
+        let three = try await podium(["-design"])
+        for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
+            try shoot(three, "podium-\(name)", scheme)
+            try shoot(three, "podium-off-\(name)", scheme, lightsOut: true)
+            try shoot(
+                three.environment(\.dynamicTypeSize, .accessibility1), "podium-large-text-\(name)", scheme)
+        }
+        try await shoot(podium(["-design"], only: 2, me: 2), "podium-two-me", .light)
+        try await shoot(podium(["-design", "-rank-one"]), "podium-one", .light)
+        try await shoot(podium(["-design", "-rank-empty"]), "podium-none", .light)
+        let chinese = three.environment(\.locale, Locale(identifier: "zh-Hant"))
+        try shoot(chinese, "podium-zh", .light)
+        try shoot(chinese, "podium-small", .light, size: CGSize(width: 375, height: 667))
+        try shoot(chinese, "podium-wide", .light, size: CGSize(width: 440, height: 956))
+    }
+
+    /// The list as it opens and scrolled down, for all it can be asked to show.
+    func testTheRanking() async throws {
+        struct Case {
+            var name: String
+            var flags = ["-design"]
+            var range = RankRange.week
+            /// The rank of who is opened.
+            var open: Int?
+            var scrolled: CGFloat?
+            var scheme = ColorScheme.light
+            var type = DynamicTypeSize.large
+            var language = "zh-Hant"
+            var offline = false
+            var size = CGSize(width: 390, height: 640)
+            /// How many of them there are.
+            var only: Int?
+        }
+        let large = DynamicTypeSize.accessibility1, small = CGSize(width: 375, height: 520)
+        let cases = [
+            Case(name: "week"), Case(name: "week-dark", scheme: .dark), Case(name: "week-large", type: large),
+            Case(name: "rows", scrolled: 40), Case(name: "rows-dark", scrolled: 40, scheme: .dark),
+            Case(name: "rows-large", scrolled: 40, type: large),
+            Case(name: "all-open", range: .all, open: 4), Case(name: "all-stage-open", range: .all, open: 1),
+            Case(name: "all-rows", range: .all, open: 2, scrolled: 40, scheme: .dark),
+            Case(name: "many", flags: ["-design", "-rank-many"], range: .month),
+            Case(name: "many-large", flags: ["-design", "-rank-many"], range: .all, type: large),
+            Case(name: "many-rows", flags: ["-design", "-rank-many"], range: .all, scrolled: 40),
+            Case(name: "many-end", flags: ["-design", "-rank-many"], range: .all, scrolled: 20_000),
+            // The own row, the fourth, is above.
+            Case(name: "own-above", scrolled: 330, size: CGSize(width: 390, height: 300)),
+            Case(name: "one", flags: ["-design", "-rank-one"], range: .today),
+            Case(name: "one-rows", flags: ["-design", "-rank-one"], range: .all, scrolled: 40),
+            Case(name: "two", only: 2), Case(name: "three", only: 3), Case(name: "three-rows", scrolled: 40, only: 3),
+            Case(name: "thirty", flags: ["-design", "-rank-many"], range: .month, scrolled: 20_000, only: 30),
+            Case(name: "none", flags: ["-design", "-rank-empty"], range: .today),
+            Case(name: "off", offline: true), Case(name: "off-large", type: large, offline: true),
+            Case(name: "en", range: .all, open: 4, language: "en"),
+            Case(name: "en-large", range: .all, type: large, language: "en", offline: true),
+            Case(name: "small", size: small), Case(name: "small-many-large", flags: ["-design", "-rank-many"], type: large, size: small),
+        ]
+        for one in cases {
+            let (store, all) = try await ranking(one.flags)
+            let ranks = if let only = one.only { try await first(only, of: all) } else { all }
+            let me = try XCTUnwrap(store.model).server.player
+            let list = try XCTUnwrap(ranks.times).list(one.range)
+            let table = try XCTUnwrap(
+                Bundle.main.path(forResource: one.language, ofType: "lproj").flatMap(Bundle.init(path:)))
+            let sheet = RankSheet(
+                ranks: ranks, me: me, offline: one.offline,
+                words: PlayTimeWords { table.localizedString(forKey: $0, value: nil, table: nil) },
+                range: one.range, picked: one.open.map { list[$0 - 1].player.uuid })
+            try await shoot(
+                sheet
+                    .environment(\.skins, store.model?.skins ?? [:])
+                    .environment(SampleData.heads(arguments: ["-sample", "-design"]))
+                    .environment(\.dynamicTypeSize, one.type)
+                    .environment(\.locale, Locale(identifier: one.language)),
+                "rank-\(one.name)", scheme: one.scheme, size: one.size, scrolledTo: one.scrolled)
+            store.setActive(false)
+        }
+    }
+
+    /// A model that has been asked, of a sample.
+    private func ranking(_ flags: [String]) async throws -> (ServerStore, RankModel) {
+        let store = try XCTUnwrap(SampleData.store(arguments: ["-sample"] + flags))
+        store.setActive(true)
+        let ranks = try XCTUnwrap(store.ranks)
+        await ranks.refresh()
+        XCTAssertTrue(ranks.available)
+        return (store, ranks)
+    }
+
+    /// The same answer with so many people in each list.
+    private func first(_ count: Int, of ranks: RankModel) async throws -> RankModel {
+        let whole = try JSONSerialization.jsonObject(with: JSONEncoder().encode(XCTUnwrap(ranks.times)))
+        let short = try XCTUnwrap(whole as? [String: [Any]]).mapValues { Array($0.prefix(count)) }
+        let server = FakeServer()
+        server.reply(
+            "GET", "playtime", 200, String(decoding: try JSONSerialization.data(withJSONObject: short), as: UTF8.self))
+        let model = RankModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: server.transport { _ in }), store: nil)
+        await model.refresh()
+        XCTAssertEqual(model.times?.month.count, count)
+        return model
+    }
+
+    func testAnOldModHasNoPodium() async throws {
+        let store = try XCTUnwrap(SampleData.store(arguments: ["-sample", "-design", "-rank-old"]))
+        store.setActive(true)
+        let ranks = try XCTUnwrap(store.ranks)
+        // The same steps as `ranking`, which finds one with the other samples.
+        await ranks.refresh()
+        XCTAssertFalse(ranks.available)
+        XCTAssertNil(ranks.times)
+        store.setActive(false)
+    }
+
+    func testTheOpenListAsksAndAClosedOneDoesNot() async throws {
+        let server = FakeServer()
+        let row = #"{"rank":1,"player":{"uuid":"\#(Fixtures.alex.uuid)","name":"Alex"},"active":100,"afk":0}"#
+        server.reply("GET", "playtime", 200, #"{"podium":[\#(row)],"today":[],"week":[\#(row)],"month":[],"all":[]}"#)
+        let clock = TestClock()
+        let ranks = RankModel(
+            client: APIClient(baseURL: Fixtures.base, token: "t", transport: server.transport { _ in }),
+            store: nil, now: { clock.now })
+        // A minute passes at once, but not more often than the test can tell.
+        ranks.pause = { _ in try await Task.sleep(for: .milliseconds(100)) }
+        ranks.setActive(true)
+        var asked: Int { server.requests("GET", "playtime").count }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: RankSheet(ranks: ranks, me: Fixtures.alex, offline: false).schemePalette())
+        XCTAssertEqual(asked, 0)
+        window.isHidden = false
+        await waitFor("asked") { asked == 1 }
+        clock.advance(61)
+        await waitFor("asked again") { asked == 2 }
+        window.rootViewController = UIViewController()
+        try await Task.sleep(for: .milliseconds(300))
+        clock.advance(61)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(asked, 2)
+        window.isHidden = true
+    }
+
     /// The whole screens on the smallest phone, 375 by 667 without a home indicator. No simulator
     /// of that size comes with the build machines.
     func testTheSmallestPhone() async throws {
@@ -217,11 +367,19 @@ final class PictureTests: XCTestCase {
         store.setActive(false)
     }
 
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        view as? UIScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
     /// Text fields and scroll views are only drawn in a window.
-    private func shoot(_ view: some View, _ name: String) async throws {
+    private func shoot(
+        _ view: some View, _ name: String, scheme: ColorScheme = .light,
+        size: CGSize = CGSize(width: 375, height: 667), scrolledTo offset: CGFloat? = nil
+    ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 10, y: 100, width: 375, height: 667)
+        window.frame = CGRect(origin: CGPoint(x: 10, y: 100), size: size)
+        window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
         let controller = UIHostingController(rootView: view.schemePalette())
         window.rootViewController = controller
         window.isHidden = false
@@ -235,6 +393,13 @@ final class PictureTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(controller.view.safeAreaInsets.top, 20, accuracy: 0.5)
         XCTAssertEqual(controller.view.safeAreaInsets.bottom, 0, accuracy: 0.5)
+        if let offset {
+            let list = try XCTUnwrap(Self.scrollView(in: controller.view))
+            let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+            XCTAssertGreaterThanOrEqual(end, 40, "\(name) cannot be scrolled")
+            list.setContentOffset(CGPoint(x: 0, y: min(offset, end)), animated: false)
+            try await Task.sleep(for: .seconds(1))
+        }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

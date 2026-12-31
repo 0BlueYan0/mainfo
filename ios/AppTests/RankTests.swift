@@ -89,6 +89,31 @@ final class RankModelTests: XCTestCase {
         XCTAssertEqual(again.times?.all.first?.active, 100)
     }
 
+    func testTheListSaysWhenItWasLastTold() async throws {
+        let model = model()
+        XCTAssertNil(model.updated)
+        await model.refresh()
+        XCTAssertEqual(model.updated, clock.now)
+        clock.advance(61)
+        server.goOffline()
+        await model.refresh()
+        XCTAssertEqual(model.updated, clock.now.addingTimeInterval(-61), "a failure is no news")
+        // After a restart, when the file was written.
+        let written = Date(timeIntervalSince1970: 1_790_000_000)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: file.path)
+        let again = self.model()
+        XCTAssertEqual(try XCTUnwrap(again.updated).timeIntervalSince(written), 0, accuracy: 1)
+    }
+
+    func testAnOldModLeavesNoTime() async {
+        let model = model()
+        await model.refresh()
+        clock.advance(61)
+        server.reply("GET", "playtime", 404, oldMod)
+        await model.refresh()
+        XCTAssertNil(model.updated)
+    }
+
     func testAModelWithoutAStoreKeepsNothing() async {
         let model = model(store: false)
         await model.refresh()
@@ -556,5 +581,136 @@ final class PlayTimeWordsTests: XCTestCase {
             XCTAssertEqual(Catalog.words("en").text(seconds), english, "\(seconds)")
         }
         XCTAssertEqual(Catalog.words("en").text(Int.max), "\(Int.max / 3600) h")
+    }
+}
+
+/// What the list makes of an answer.
+final class RankListTests: XCTestCase {
+    private func entry(
+        _ rank: Int, _ last: Int, active: Int = 100, afk: Int = 0, before: Int? = nil
+    ) -> PlayTimes.Entry {
+        let id = String(format: "00000000-0000-0000-0000-%012d", last)
+        let older = before.map { #","before":\#($0)"# } ?? ""
+        let row = #"{"rank":\#(rank),"player":{"uuid":"\#(id)","name":"P\#(last)"},"active":\#(active),"afk":\#(afk)\#(older)}"#
+        return try! JSONDecoder().decode(PlayTimes.Entry.self, from: Data(row.utf8))
+    }
+
+    private func names(_ entries: [PlayTimes.Entry]) -> [String] { entries.map(\.player.name) }
+
+    // MARK: Who is where
+
+    func testTheFirstThreeAreOnTheStageAndTheOthersBelow() {
+        let rows = RankRows((1...5).map { entry($0, $0) })
+        XCTAssertEqual((1...3).map { rows.onStage($0)?.player.name }, ["P1", "P2", "P3"])
+        XCTAssertEqual(names(rows.belowStage), ["P4", "P5"])
+        XCTAssertEqual(names(rows.all), ["P1", "P2", "P3", "P4", "P5"])
+    }
+
+    func testAPlaceWithoutAnybodyStaysEmpty() {
+        let rows = RankRows([entry(1, 1), entry(2, 2)])
+        XCTAssertNil(rows.onStage(3))
+        XCTAssertTrue(rows.belowStage.isEmpty)
+        XCTAssertNil(RankRows([]).onStage(1))
+        XCTAssertTrue(RankRows([]).all.isEmpty)
+    }
+
+    func testSomebodySentTwiceIsShownOnce() {
+        let rows = RankRows([entry(1, 1), entry(2, 2), entry(3, 1), entry(4, 4)])
+        XCTAssertEqual(names(rows.all), ["P1", "P2", "P4"])
+    }
+
+    func testTwoOfTheSamePlaceAreBothShown() {
+        let rows = RankRows([entry(1, 1), entry(1, 2)])
+        XCTAssertEqual(rows.onStage(1)?.player.name, "P1")
+        XCTAssertEqual(names(rows.belowStage), ["P2"])
+    }
+
+    // MARK: Bars
+
+    func testTheLongestTimeInTheGameIsTheWholeBar() {
+        // The second was in the game for longer, though most of it away.
+        let first = entry(1, 1, active: 300, afk: 0)
+        let second = entry(2, 2, active: 200, afk: 200)
+        let rows = RankRows([first, second])
+        let bar = RankBar(second, longest: rows.longest, track: 100)
+        XCTAssertEqual(bar.played, 48, accuracy: 0.001)
+        XCTAssertEqual(bar.afk, 48, accuracy: 0.001)
+        XCTAssertEqual(bar.before, 0)
+        XCTAssertEqual(RankBar(first, longest: rows.longest, track: 100).played, 72, accuracy: 0.001)
+    }
+
+    func testAShortPartCanStillBeSeenAndNoneIsLeftOut() {
+        let long = entry(1, 1, active: 100_000, before: 900_000)
+        let short = entry(2, 2, active: 60, afk: 1, before: 0)
+        let longest = RankRows([long, short]).longest
+        let bar = RankBar(short, longest: longest, track: 200)
+        XCTAssertEqual(bar.played, RankBar.shortest)
+        XCTAssertEqual(bar.afk, RankBar.shortest)
+        XCTAssertEqual(bar.before, 0)
+        XCTAssertEqual(RankBar(long, longest: longest, track: 200).before, 172.8, accuracy: 0.001)
+    }
+
+    func testABarFitsItsTrackWithTwoShortParts() {
+        let one = entry(1, 1, active: 1_000_000, afk: 1, before: 1)
+        let bar = RankBar(one, longest: RankRows([one]).longest, track: 244)
+        XCTAssertLessThanOrEqual(bar.played + bar.before + bar.afk + 2 * RankBar.gap, 244)
+    }
+
+    func testStrangeNumbersMakeABarAllTheSame() {
+        let huge = entry(1, 1, active: .max, afk: .max, before: .max)
+        let below = entry(2, 2, active: -5, afk: -5)
+        let longest = RankRows([huge, below]).longest
+        XCTAssertEqual(RankBar(huge, longest: longest, track: 100).afk, 32, accuracy: 0.001)
+        XCTAssertEqual(RankBar(below, longest: longest, track: 100).played, 0)
+        // Nobody has any time.
+        let none = entry(1, 3, active: 0)
+        XCTAssertEqual(RankBar(none, longest: RankRows([none]).longest, track: 100).played, 0)
+        XCTAssertEqual(RankBar(huge, longest: longest, track: 0).played, RankBar.shortest)
+    }
+
+    // MARK: From the stage to the list
+
+    func testScrollingDownTurnsTheStageIntoRowsAndBack() {
+        XCTAssertFalse(RankStage.isListed(at: 0, now: false))
+        XCTAssertFalse(RankStage.isListed(at: 24, now: false))
+        XCTAssertTrue(RankStage.isListed(at: 25, now: false))
+        // Around the turn it stays what it is.
+        XCTAssertTrue(RankStage.isListed(at: 20, now: true))
+        XCTAssertFalse(RankStage.isListed(at: 20, now: false))
+        XCTAssertFalse(RankStage.isListed(at: 16, now: true))
+        XCTAssertFalse(RankStage.isListed(at: -30, now: true))
+    }
+
+    func testAScrollComesToRestOnOneOfTheTwo() {
+        XCTAssertEqual(RankStage.rest(at: -5), -5)
+        XCTAssertEqual(RankStage.rest(at: 0), 0)
+        XCTAssertEqual(RankStage.rest(at: 19), 0)
+        XCTAssertEqual(RankStage.rest(at: 20), RankStage.travel)
+        XCTAssertEqual(RankStage.rest(at: 39), RankStage.travel)
+        XCTAssertEqual(RankStage.rest(at: 41), 41)
+        // What it rests on is what is shown there, whichever it was before.
+        for now in [true, false] {
+            XCTAssertTrue(RankStage.isListed(at: RankStage.travel, now: now))
+            XCTAssertFalse(RankStage.isListed(at: 0, now: now))
+        }
+    }
+
+    func testTheOwnRowIsHeldAtTheEdgeItWentPast() {
+        XCTAssertEqual(OwnRow.place(top: 100, bottom: 164, from: 36, to: 500), .inSight)
+        XCTAssertEqual(OwnRow.place(top: 436, bottom: 500, from: 36, to: 500), .inSight)
+        XCTAssertEqual(OwnRow.place(top: 437, bottom: 501, from: 36, to: 500), .below)
+        XCTAssertEqual(OwnRow.place(top: 36, bottom: 100, from: 36, to: 500), .inSight)
+        XCTAssertEqual(OwnRow.place(top: 35, bottom: 99, from: 36, to: 500), .above)
+        // Open and higher than the view, it is not in the way of itself.
+        XCTAssertEqual(OwnRow.place(top: 30, bottom: 600, from: 36, to: 500), .inSight)
+    }
+
+    // MARK: Words
+
+    func testATimeFoldsBetweenHoursAndMinutes() {
+        XCTAssertEqual(PlayTimeWords.folded("12 小時 30 分"), "12\u{00A0}小時\n30\u{00A0}分")
+        XCTAssertEqual(PlayTimeWords.folded("12 h 30 min"), "12\u{00A0}h\n30\u{00A0}min")
+        XCTAssertEqual(PlayTimeWords.folded("312 小時"), "312\u{00A0}小時")
+        XCTAssertEqual(PlayTimeWords.folded("5 min"), "5\u{00A0}min")
     }
 }

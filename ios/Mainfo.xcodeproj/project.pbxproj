@@ -26,6 +26,7 @@
 		1CCC69FF841A9F2E3A80AE0B /* DemoBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAFBD051FE9D6BED6D945EEA /* DemoBanner.swift */; };
 		1CF4E6163A77139DEE919660 /* MapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA69B9116CE288361A5711E2 /* MapTests.swift */; };
 		1D33FC2B6FBB555C24649297 /* ComposeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D3175EAD6B41E8C0C6D4BE /* ComposeBar.swift */; };
+		1F2A1041A2BDFC0FADCAB901 /* RankSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4777934900A2E8C825A0776 /* RankSheet.swift */; };
 		1FB75A80B7B6B7E81F33D570 /* MapModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90E83C4C5436CFE38489F0B7 /* MapModel.swift */; };
 		21990B391C230582E84DAE8E /* GameText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA5EF97BB121EC00C9E73C4 /* GameText.swift */; };
 		22B92AF81A0323C98C055AA7 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D585AF6E7167E077DB8EC8E3 /* WidgetSnapshot.swift */; };
@@ -75,6 +76,7 @@
 		8A013E855568C1410B5ED145 /* NoticeMaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73C9BCFF6AAC200A2F58F641 /* NoticeMaker.swift */; };
 		8B49B0CF5875EB2AC909ACDB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2B2860704A34A3104536D65F /* PrivacyInfo.xcprivacy */; };
 		8B9573CF1E800BAA5DD6167E /* MainfoKit in Frameworks */ = {isa = PBXBuildFile; productRef = 13CEDDF6CDF80DF9135BB92D /* MainfoKit */; };
+		8EC5C28F8C032C9F8B66EC16 /* PodiumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8E11F3B57E7BC924F64B20A /* PodiumView.swift */; };
 		91DEC0023CBE30F03FE9B987 /* PushKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8801C888B76E9721BE9CA270 /* PushKeys.swift */; };
 		9261ACAA735D504EDC1E9AEA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DA4F8FFB1EC93CFC4C71EEA4 /* Assets.xcassets */; };
 		92FB8EA2B40D799DD880CA70 /* DeliveredNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F063E335A9F9B4A4AAF8E50 /* DeliveredNotices.swift */; };
@@ -278,6 +280,7 @@
 		A132E678928304762EA84CB5 /* ScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTests.swift; sourceTree = "<group>"; };
 		A3ED21E52DECAA927B325F30 /* MainfoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainfoApp.swift; sourceTree = "<group>"; };
 		A6BC218296C38ADCB514E451 /* PairScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairScanner.swift; sourceTree = "<group>"; };
+		A8E11F3B57E7BC924F64B20A /* PodiumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodiumView.swift; sourceTree = "<group>"; };
 		AA69B9116CE288361A5711E2 /* MapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapTests.swift; sourceTree = "<group>"; };
 		AA8F895EBC25E7097BDC293E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AC195DE72E2F751281EC5C89 /* SVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPath.swift; sourceTree = "<group>"; };
@@ -307,6 +310,7 @@
 		DAFBD051FE9D6BED6D945EEA /* DemoBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoBanner.swift; sourceTree = "<group>"; };
 		DE1C1D567A4BFF77BE50FD56 /* MessagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesView.swift; sourceTree = "<group>"; };
 		DE74D348AB453BD148CF0CC1 /* Drawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drawing.swift; sourceTree = "<group>"; };
+		E4777934900A2E8C825A0776 /* RankSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankSheet.swift; sourceTree = "<group>"; };
 		E79CD4F5F1366C2486131236 /* QuestScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestScreen.swift; sourceTree = "<group>"; };
 		E8295752C83FF6C43B61FFA6 /* PushRegistration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushRegistration.swift; sourceTree = "<group>"; };
 		EBF5AA59426D560C10767C55 /* WidgetSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSchedule.swift; sourceTree = "<group>"; };
@@ -491,6 +495,7 @@
 				FB8958DC186B73521EE4ADA9 /* Palette.swift */,
 				EDA5F67BA25F39D83F5979BE /* PlayersSheet.swift */,
 				3B1FDF61408A49F00AC6F54B /* PlayTimeWords.swift */,
+				A8E11F3B57E7BC924F64B20A /* PodiumView.swift */,
 				2B2860704A34A3104536D65F /* PrivacyInfo.xcprivacy */,
 				8801C888B76E9721BE9CA270 /* PushKeys.swift */,
 				E8295752C83FF6C43B61FFA6 /* PushRegistration.swift */,
@@ -509,6 +514,7 @@
 				E79CD4F5F1366C2486131236 /* QuestScreen.swift */,
 				1DC689B88509601372C1CB94 /* QuestStore.swift */,
 				152957A672C0B29CFD09EAA0 /* RankModel.swift */,
+				E4777934900A2E8C825A0776 /* RankSheet.swift */,
 				914BBF8BAA3A35B0571A6A1B /* RankStore.swift */,
 				C0C6985456D889F0FE457BAC /* RoomScene.swift */,
 				215D7EC813C57855E8C79503 /* SampleNotice.swift */,
@@ -776,6 +782,7 @@
 				DE408F2651C406D761A230FF /* Palette.swift in Sources */,
 				DE048977FB93275657230D11 /* PlayTimeWords.swift in Sources */,
 				4B8A4F12AED81F49E3D346B6 /* PlayersSheet.swift in Sources */,
+				8EC5C28F8C032C9F8B66EC16 /* PodiumView.swift in Sources */,
 				91DEC0023CBE30F03FE9B987 /* PushKeys.swift in Sources */,
 				7C5F53ECCD7BAD8F9605A4D2 /* PushRegistration.swift in Sources */,
 				F55EDD35BC77D606A6A9403A /* QuestArt.swift in Sources */,
@@ -793,6 +800,7 @@
 				1188E8399C6BC5A7360C60CA /* QuestScreen.swift in Sources */,
 				DF730FDAB977CC4730732F89 /* QuestStore.swift in Sources */,
 				A45F5FF0AD8151AC59855502 /* RankModel.swift in Sources */,
+				1F2A1041A2BDFC0FADCAB901 /* RankSheet.swift in Sources */,
 				3AD52836A8C3C1828FD93AA5 /* RankStore.swift in Sources */,
 				574288C54D29C9F86A66DB1C /* RoomScene.swift in Sources */,
 				C24D0F6827C1D0C012773C35 /* SVGPath.swift in Sources */,

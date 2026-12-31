@@ -37,6 +37,8 @@ struct Palette: Hashable, Sendable {
     let glow, dim, moonlight, moon: Paint
     let mapEdge, mapLoad, markBg, markInk, switchOff, knob, sun, sunInk, string: Paint
     let questEdge, questLock, questHalf: Paint
+    let gold, silver, bronze, goldInk, silverInk, bronzeInk: Paint
+    let played, away, before, before2: Paint
 
     static func value(dark: Bool, lightsOut: Bool) -> Palette {
         Palette(dark: dark, lightsOut: lightsOut)
@@ -133,6 +135,17 @@ struct Palette: Hashable, Sendable {
         questEdge = pick(0x4A3220, 0x1C120A)
         questLock = pick(0xE3C7A8, 0x7C5836)
         questHalf = pick(0xFFFFFF, 0xF3EBDD)
+
+        gold = room(0xFFC533, 0xFFC533, 0x665720, 0x806E29)
+        silver = room(0xDDE1EC, 0xC3C8D8, 0x586392, 0x6270AD)
+        bronze = room(0xD98B52, 0xC97B45, 0x573D33, 0x644537)
+        goldInk = room(0x3A2700, 0x3A2700, 0xFFFFFF, 0xFFFFFF)
+        silverInk = room(0x1A1C2B, 0x1A1C2B, 0xFFFFFF, 0xFFFFFF)
+        bronzeInk = room(0x2A1200, 0x2A1200, 0xFFFFFF, 0xFFFFFF)
+        played = pick(0x2B4FC7, 0x7FA6FF)
+        away = pick(0xB56F00, 0xFFC04A)
+        before = pick(0x757CA0, 0x8D93B0)
+        before2 = pick(0xA9AEC6, 0x565C78)
 
         // Out, the lamp has no halo and the moon shines in instead.
         glow =

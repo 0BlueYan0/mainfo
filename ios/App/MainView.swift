@@ -85,6 +85,7 @@ struct MainView: View {
     @State private var place = Place()
     @State private var menu: OpenMenu?
     @State private var showingPlayers = false
+    @State private var showingRanks = false
     @State private var confirmingRemoval = false
     @State private var reachable: Set<UUID> = []
     @State private var keyboard = false
@@ -147,8 +148,9 @@ struct MainView: View {
             model.screen = screen
         }
         .onChange(of: model.link, initial: true) { _, link in
-            guard link == .online, let notice = store.notice else { return }
-            Task { await notice.load() }
+            guard link == .online else { return }
+            if let notice = store.notice { Task { await notice.load() } }
+            if let ranks = store.ranks { Task { await ranks.refresh() } }
         }
         .onChange(of: store.linked, initial: true) { openLink() }
         .onChange(of: model.events.count) { openPending() }
@@ -163,12 +165,16 @@ struct MainView: View {
         .onChange(of: notice == nil) { _, gone in
             if gone { place.notice = false }
         }
+        .onChange(of: store.ranks?.available == true) { _, there in
+            if !there { showingRanks = false }
+        }
         .onChange(of: gated) {
             guard gated else { return }
             place.chat = nil
             place.notice = false
             menu = nil
             showingPlayers = false
+            showingRanks = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboard = true
@@ -179,6 +185,12 @@ struct MainView: View {
         .sheet(isPresented: $showingPlayers) {
             PlayersSheet(players: model.online, me: model.server.player, pick: pick)
                 .schemePalette()
+        }
+        .sheet(isPresented: $showingRanks) {
+            if let ranks = store.ranks {
+                RankSheet(ranks: ranks, me: model.server.player, offline: model.link == .offline)
+                    .schemePalette()
+            }
         }
         .alert("Remove \(model.server.name)?", isPresented: $confirmingRemoval) {
             Button("Remove", role: .destructive) {
@@ -210,8 +222,9 @@ struct MainView: View {
         switch place.tab {
         case .home:
             HomeView(
-                model: model, notice: notice, room: $room, openMenu: { menu = .server }, go: go,
-                openChat: openChat, showPlayers: showPlayers, openNotice: openNotice)
+                model: model, notice: notice, ranks: store.ranks, room: $room, openMenu: { menu = .server }, go: go,
+                openChat: openChat, showPlayers: showPlayers, openNotice: openNotice,
+                openRanks: { showingRanks = true })
         case .feed:
             ActivityView(
                 model: model, composeRequest: composeRequest, openMenu: { menu = $0 }, pick: pick,
@@ -246,6 +259,7 @@ struct MainView: View {
         guard let target = store.takeLink(for: model.server.id), !gated else { return }
         menu = nil
         showingPlayers = false
+        showingRanks = false
         confirmingRemoval = false
         place.show(target)
         switch target {
@@ -262,7 +276,7 @@ struct MainView: View {
 
     /// Whether the person has turned to something else since the tap.
     private var elsewhere: Bool {
-        menu != nil || showingPlayers || confirmingRemoval || store.pairing != nil
+        menu != nil || showingPlayers || showingRanks || confirmingRemoval || store.pairing != nil
     }
 
     private func openPending() {
@@ -278,6 +292,7 @@ struct MainView: View {
         pendingChat.cancel()
         menu = nil
         showingPlayers = false
+        showingRanks = false
         place.openNotice()
     }
 
@@ -296,6 +311,7 @@ struct MainView: View {
         guard player.uuid != model.server.player.uuid else { return }
         pendingChat.cancel()
         showingPlayers = false
+        showingRanks = false
         menu = nil
         place.notice = false
         place.chat = .player(player)

@@ -20,17 +20,23 @@ struct HomeView: View {
     let model: TimelineModel
     /// `nil` on a server that cannot send any, which has no bell.
     let notice: NoticeModel?
+    let ranks: RankModel?
     @Binding var room: Int?
     let openMenu: () -> Void
     let go: (AppTab) -> Void
     let openChat: (Player) -> Void
     let showPlayers: () -> Void
     let openNotice: () -> Void
+    let openRanks: () -> Void
 
     var body: some View {
         HomeScene(home: self)
             // Out of reach, the lights go out.
             .schemePalette(lightsOut: model.link == .offline)
+            .onChange(of: room) { _, room in
+                guard room == 0, model.link == .online, let ranks else { return }
+                Task { await ranks.refresh() }
+            }
     }
 }
 
@@ -62,7 +68,7 @@ private struct HomeScene: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     Group {
-                        LeftRoom().id(0)
+                        LeftRoom(podium: podium).id(0)
                         livingRoom.id(1)
                         RightRoom(bell: bell, open: home.openNotice).id(2)
                     }
@@ -76,6 +82,12 @@ private struct HomeScene: View {
             .defaultScrollAnchor(UnitPoint(x: Double(current) / 2, y: 0), for: .initialOffset)
         }
         .ignoresSafeArea()
+    }
+
+    /// Not for a mod that is too old to know.
+    private var podium: Podium? {
+        guard let ranks = home.ranks, ranks.available, let times = ranks.times else { return nil }
+        return Podium(people: RankRows(times.podium), me: me, open: home.openRanks)
     }
 
     private var bell: NoticeBell? {

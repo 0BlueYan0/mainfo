@@ -87,27 +87,44 @@ struct GateWall: View {
 
 // MARK: - The three rooms
 
-/// The window and the boxes.
+/// The window, with the podium below it or, for a server that does not count playtime, the boxes.
 struct LeftRoom: View {
+    var podium: Podium? = nil
+
     var body: some View {
         RoomStage(wall: \.wallL) {
-            Layers(layers: [
-                fill(rect(95, 160, 200, 190, r: 14), \.wood),
-                fill(rect(107, 172, 176, 166, r: 6), \.water),
-                fill(circle(238, 216, 20), \.moon),
-                fill(Path(svg: "M107 300c40-30 70-10 96-22s50-10 80 4v50a6 6 0 0 1-6 6H113a6 6 0 0 1-6-6z"), \.hill),
-                stroke(Path(svg: "M195 172v166M107 255h176"), \.wood, 8, cap: .butt),
-                fill(rect(84, 346, 222, 16, r: 8), \.wood2),
-                fill(oval(195, 668, 160, 38), \.rug),
-                fill(rect(112, 560, 96, 88, r: 6), \.cork),
-                stroke(Path(svg: "M112 576h96"), \.wood, 4, cap: .butt),
-                fill(rect(151, 560, 18, 44), \.wood),
-                fill(rect(214, 592, 68, 58, r: 6), \.cork),
-                stroke(Path(svg: "M214 608h68"), \.wood, 4, cap: .butt),
-                fill(rect(239, 592, 18, 29), \.wood),
-            ])
+            Layers(layers: window + (podium == nil ? boxes : [fill(oval(195, 702, 186, 36), \.rug)]))
+                .accessibilityHidden(true)
+            if let podium {
+                PodiumView(podium: podium)
+                    .offset(x: PodiumView.frame.minX, y: PodiumView.frame.minY)
+            }
         }
-        .accessibilityHidden(true)
+        // Without the podium there is nothing to say about it.
+        .accessibilityHidden(podium == nil)
+    }
+
+    private var window: [Layer] {
+        [
+            fill(rect(95, 160, 200, 190, r: 14), \.wood),
+            fill(rect(107, 172, 176, 166, r: 6), \.water),
+            fill(circle(238, 216, 20), \.moon),
+            fill(Path(svg: "M107 300c40-30 70-10 96-22s50-10 80 4v50a6 6 0 0 1-6 6H113a6 6 0 0 1-6-6z"), \.hill),
+            stroke(Path(svg: "M195 172v166M107 255h176"), \.wood, 8, cap: .butt),
+            fill(rect(84, 346, 222, 16, r: 8), \.wood2),
+        ]
+    }
+
+    private var boxes: [Layer] {
+        [
+            fill(oval(195, 668, 160, 38), \.rug),
+            fill(rect(112, 560, 96, 88, r: 6), \.cork),
+            stroke(Path(svg: "M112 576h96"), \.wood, 4, cap: .butt),
+            fill(rect(151, 560, 18, 44), \.wood),
+            fill(rect(214, 592, 68, 58, r: 6), \.cork),
+            stroke(Path(svg: "M214 608h68"), \.wood, 4, cap: .butt),
+            fill(rect(239, 592, 18, 29), \.wood),
+        ]
     }
 }
 
