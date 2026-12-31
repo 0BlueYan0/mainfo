@@ -1,7 +1,8 @@
-// End to end test of the NeoForge mod: a real server, three protocol-level players and HTTP calls.
+// End to end test of the NeoForge mod: a real server, protocol-level players and HTTP calls.
 //
 //   MAINFO_E2E_SERVER  folder of an installed NeoForge 21.1.172 server with online-mode=false.
-//                       Its Mainfo data and player lists are deleted at every run.
+//                       Its Mainfo data and player lists are deleted at every run, and so are the
+//                       statistics of the players of this test.
 //   MAINFO_E2E_JAVA    java of a Java 21
 //   MAINFO_E2E_JAR     the mod, by default the one in mod/neoforge-1.21.1/build/libs
 //   MAINFO_E2E_PORT    for the mod, by default 8765. Two servers need two to run at once
@@ -117,6 +118,8 @@ async function startServer(options = []) {
   server.exited = new Promise((done) => child.on('exit', done));
   await until(() => /Done \(/.test(log) || child.exitCode !== null, 'the server to start', 180000);
   if (child.exitCode !== null) throw new Error('the server exited while starting');
+  // With other mods this can be a while after the game is ready.
+  await until(() => /Mainfo listens on|Mainfo is off/.test(log), 'Mainfo to start or give up', 30000);
   await sleep(500);
 }
 
@@ -977,6 +980,121 @@ async function widget() {
   check('nothing wakes it any more', after.length === 0, after);
 }
 
+// ---- who has played the longest ----
+
+const PLAYING = ['Looker', 'Crafter'];
+const AWAY = ['Still', 'Waver'];
+// Two who are only in the statistics of the game. It never knew the name of the second.
+const OLD = 'OldFolk';
+const NAMELESS = 'Nameless';
+
+/** The UUID the game gives a player in offline mode. */
+function offlineUuid(name) {
+  const hash = crypto.createHash('md5').update(`OfflinePlayer:${name}`).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x30;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  return hash.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+const statsOf = (name) => at(world, 'stats', `${offlineUuid(name)}.json`);
+const nameCache = at('usernamecache.json');
+
+function cacheName(name, known) {
+  const names = fs.existsSync(nameCache) ? JSON.parse(fs.readFileSync(nameCache, 'utf8')) : {};
+  if (known) names[offlineUuid(name)] = name;
+  else delete names[offlineUuid(name)];
+  fs.writeFileSync(nameCache, JSON.stringify(names, null, 2));
+}
+
+/** What the players did in the other tests, or an earlier run, would count as time from before. */
+function clearPlayTimes() {
+  for (const name of ['BotA', 'BotB', 'BotC', ...PLAYING, ...AWAY, OLD, NAMELESS]) fs.rmSync(statsOf(name), { force: true });
+  cacheName(OLD, false);
+}
+
+async function leaderboard() {
+  console.log('-- who has played the longest');
+  prepare();
+  fs.appendFileSync(config, 'afk-minutes=1\n');
+  clearPlayTimes();
+  cacheName(OLD, true);
+  fs.mkdirSync(at(world, 'stats'), { recursive: true });
+  for (const name of [OLD, NAMELESS]) {
+    // An hour, in ticks.
+    fs.writeFileSync(statsOf(name), '{"stats":{"minecraft:custom":{"minecraft:play_time":72000}},"DataVersion":3955}');
+  }
+
+  await startServer();
+  for (const name of [...PLAYING, ...AWAY]) await join(name);
+  const token = await pair('Looker');
+  const get = () => call(token, 'GET', '/api/v1/playtime');
+  check('the play times need a token', (await call(null, 'GET', '/api/v1/playtime')).status === 401);
+  await console_('execute at Crafter run setblock ~ ~1 ~2 minecraft:air\nexecute at Crafter run setblock ~ ~ ~2 minecraft:chest');
+  const chest = bots.Crafter.findBlock({ matching: (block) => block.name === 'chest', maxDistance: 4 });
+  const open = await bots.Crafter.openContainer(chest);
+  // Everybody has been here for a minute then, and the two have not done anything since they came.
+  for (let second = 0; second < 64; second++) {
+    bots.Waver.swingArm('right');
+    if (second % 3 === 0) bots.Looker.look(second, 0.2, true);
+    if (second % 3 === 1) bots.Crafter.clickWindow(second % 9, 0, 0).catch(() => {});
+    await sleep(1000);
+  }
+
+  const first = await get();
+  // In all, as today may have begun a moment ago.
+  const row = (answer, name) => answer.body.all?.find((r) => r.player.name === name);
+  const playing = (r) => r?.afk === 0 && r.active >= 60;
+  const away = (r) => r?.afk >= 60 && r.active <= 10;
+  check('the chest was open all the time', bots.Crafter.currentWindow === open);
+  check('who only turns their view is playing', playing(row(first, 'Looker')), first);
+  check('who only uses a chest is playing', playing(row(first, 'Crafter')), first);
+  check('who does nothing is away', away(row(first, 'Still')), first);
+  check('who only waves is away', away(row(first, 'Waver')), first);
+  const podium = first.body.podium?.map((r) => r.player.name) ?? [];
+  check('the podium has three, those who play in front', podium.length === 3
+    && podium.slice(0, 2).sort().join() === [...PLAYING].sort().join() && AWAY.includes(podium[2]), podium);
+
+  // ---- what the game counted before the mod ----
+  const old = row(first, OLD);
+  check('somebody who has not been here since has only their time from before', old?.rank === 1
+    && old.active === 0 && old.afk === 0 && old.before === 3600, old);
+  check('that time is in no other list', ['podium', 'today', 'week', 'month'].every((list) => Array.isArray(first.body[list])
+    && !first.body[list].some((r) => r.player.name === OLD)), first);
+  check('nobody else has time from before', first.body.all?.filter((r) => 'before' in r).length === 1, first);
+  check('a player without a name is not listed', first.status === 200 && !JSON.stringify(first.body).includes(offlineUuid(NAMELESS)), first);
+
+  // ---- a ban ----
+  await console_('execute at Crafter run setblock ~ ~ ~2 minecraft:air\nban Crafter');
+  delete bots.Crafter;
+  const banned = await get();
+  check('a banned player is in no list, and nobody has their place', banned.status === 200
+    && !JSON.stringify(banned.body).includes('Crafter')
+    && banned.body.all.map((r) => r.rank).join() === '1,2,3,4', banned);
+  await console_('pardon Crafter');
+  const pardoned = await get();
+  check('a pardoned player is back with their time', row(pardoned, 'Crafter')?.active >= row(first, 'Crafter')?.active, pardoned);
+
+  // ---- a restart ----
+  // The mod writes once a minute. Right after that, or if it came now, the stop would have nothing to save.
+  const file = at('mainfo', 'playtime.json');
+  await until(() => {
+    const age = Date.now() - fs.statSync(file).mtimeMs;
+    return age > 10000 && age < 45000;
+  }, 'the last write to be a while ago', 40000);
+  const last = await get();
+  for (const name of Object.keys(bots)) delete bots[name];
+  await stopServer();
+  await startServer();
+  const again = await get();
+  const everybody = [...PLAYING, ...AWAY, OLD];
+  const pairs = everybody.map((name) => [row(last, name), row(again, name)]);
+  check('a restart loses no time', pairs.every(([a, b]) => a && b && b.active >= a.active && b.afk >= a.afk), pairs);
+  // What passed from the question to the stop is new.
+  check('and counts none a second time', again.body.all?.length <= everybody.length
+    && pairs.every(([a, b]) => !b || a?.before === b.before && b.active + b.afk <= a.active + a.afk + 5), pairs);
+  await stopServer();
+}
+
 // ---- quests ----
 
 /** Asks again while the server still reads the quests, like the app. */
@@ -1177,13 +1295,14 @@ try {
   await mapAndNotifications();
   await apple();
   await widget();
+  await leaderboard();
   await quests();
 
   // ---- what the server log may not contain ----
   const everything = allLogs + debugLogs;
   check('logs/debug.log was read', debugLogs.includes('Mainfo listens on'));
   for (const link of links) check('the pairing link is not in the server log', !everything.includes(link.split('/pair/')[1]));
-  check('no token, cookie, key or address of Bark is in the server log', tokens.length === 11 + (fake ? 4 : 0) + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
+  check('no token, cookie, key or address of Bark is in the server log', tokens.length === 12 + (fake ? 4 : 0) + (blueMap ? 1 : 0) + (ftb ? 3 : 0) && tokens.every((t) => !everything.includes(t)));
   const leaked = ['app-secret', 'game-secret', 'tell-secret', 'w-secret', 'to-everyone-selector', 'offline-secret',
     'unpaired-secret-1', 'unpaired-secret-2', 'for-the-new-owner', 'random-secret-', 'sorted-secret-',
     'cancel-command-secret', 'chance-secret-', 'typed-secret', 'later-secret',
@@ -1205,6 +1324,7 @@ try {
   fake?.close();
   for (const name of [appleKey, hosts, appleStore]) fs.rmSync(at(name), { force: true });
   fs.rmSync(datapack, { recursive: true, force: true });
+  clearPlayTimes();
   fs.rmSync(at('mainfo', 'devices.json.tmp'), { recursive: true, force: true });
   console.log(failures ? `FAILED ${failures}` : 'ALL PASS');
   process.exit(failures ? 1 : 0);

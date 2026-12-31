@@ -14,6 +14,7 @@ Mainfo is in development and has no release yet.
 - Public chat and `/msg` between the phone and the game
 - The BlueMap of the server, with the players on it
 - The quests of FTB Quests, laid out like in the game, with the progress of your team
+- A leaderboard of who has played the longest, without the time they were AFK
 - Notifications while the app is closed, from the app itself or through [Bark](https://bark.day.app)
 - A widget with who is online and what happened last
 - A demo that works without a server
@@ -51,9 +52,25 @@ The quests work with FTB Quests and FTB Teams on the server, without any setup. 
 
   By writing `download` you agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA). Mainfo then downloads them from Mojang into `mainfo/assets/` on the server, about 30 MB. If BlueMap has downloaded the same game file already, Mainfo uses that one.
 
+## Leaderboard
+
+The three who have played the longest in the last 30 days stand in the room to the left of the living room. Tap them for the lists of today, this week, this month and all time, each with the first 100 players and yourself. Everybody who has paired a phone can see them. Banned players, those not on the whitelist and those with less than a minute are left out.
+
+- Places go by the time at the controls. Time spent AFK is shown beside it, but does not count. In the list of all time, the time from before Mainfo counted is added.
+- A player is AFK after 5 minutes without turning the view, using an open chest or another container, switching the hotbar slot, chatting or running a command. All of those minutes then become AFK time. Walking and holding down a mouse button do not count as playing, as flowing water or a weight on the button does the same. So reading a book, sorting your own inventory or a long ride in a minecart can turn into AFK time. While riding anything, turning the view only counts up and down. Messages from the app do not count.
+- To change the 5 minutes, set `afk-minutes` in `config/mainfo.properties`, from 1 to 1440, and restart the server. Time that has been counted stays as it is.
+- Time from before Mainfo counted, or while it was not installed, is taken from the statistics of the game. It is only in the list of all time, in a color of its own, and includes AFK time, which the game does not tell apart.
+- `/leaderboard time_played` of FTB Essentials shows other numbers: it counts all time on the server, AFK or not.
+
+A day starts at midnight and a week on Monday, in the time zone of the server. In Docker that is often UTC, where a day starts at 8 in the morning in Taiwan. To change it, start the server with a Java option like `-Duser.timezone=Asia/Taipei`.
+
+The times are kept in `mainfo/playtime.json` until you delete it, and go on in a new world. To start over with a new world, stop the server and delete the file. If you keep the world, the time in its statistics comes back as time from before.
+
 ## What the owner of the server can read
 
 Mainfo keeps its data in the folder `mainfo/` of the server, as plain text. Whoever can open the files of the server can read the timeline, and also the private messages of which the sender or the receiver has paired a phone. The app shows a private message only to those two. Both are deleted after 30 days, or what `retention-days` in `config/mainfo.properties` says.
+
+The folder also has how long each player was playing and AFK, by day for the last 400 days. This is not deleted with the others.
 
 ## Notifications
 
